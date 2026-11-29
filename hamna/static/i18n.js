@@ -611,6 +611,7 @@
     "Copiar código": "Copy code", "Código copiado": "Code copied",
     "💾 Si falla el respaldo automático": "💾 If the automatic backup fails",
     "📢 Un anuncio se saltó (el canal siguió ocupado) o falló (voz, audio o texto desde una dirección)": "📢 An announcement was skipped (the channel stayed busy) or failed (voice, audio or text from an address)",
+    "🎙 Voces por turno": "🎙 Rotation voices",
     "Primero configura y guarda al menos un destino (otro nodo o nube)": "First set up and save at least one destination (another node or the cloud)",
     "Ya se está haciendo un respaldo": "A backup is already running",
     "Falta el código de acceso del nodo destino": "The destination node's access code is missing",

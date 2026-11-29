@@ -758,7 +758,7 @@ async function loadEvento(id) {
       <div class="sec-row" data-idx="${i}" data-id="${s.id}">
         <span class="n">${i + 1}</span>
         <span class="name"><span class="chip ${s.tipo}">${s.tipo}</span> ${esc(s.nombre)}${s.regenerar_antes ? " 🔄" : ""}${s.url ? ' <span title="' + LG("Texto desde una dirección", "Text from an address") + '">🌐</span>' : ""}
-          <small>${fmt(s.duracion)}${s.tiene_audio ? "" : " · ⚠ sin audio"}</small></span>
+          <small>${fmt(s.duracion)}${s.tiene_audio ? "" : " · ⚠ sin audio"}${secVozTxt(s, ev)}</small></span>
         <label class="check" title="Cuenta para {num_secciones}" style="margin:0"><input type="checkbox" data-cont ${s.contabilizable ? "checked" : ""}></label>
         <span class="mini">
           <button class="btn" data-mv="-1" ${i === 0 ? "disabled" : ""} title="Mover arriba">↑</button>
@@ -767,10 +767,12 @@ async function loadEvento(id) {
         </span>
       </div>`).join("") : `<p class="empty">Este evento no tiene secciones.</p>`}</div>
     <div class="row gap" style="margin-top:12px"><button class="btn" id="evAdd">+ Agregar secciones</button></div>
+    <div class="links" id="evVoces"></div>
     <div class="links" id="evLinks"></div>
     <div class="links" id="evSync"></div>
     <div class="links" id="evShare"></div>`;
   renderLinks(ev);
+  renderVoces(ev);
   renderSync(ev);
   renderShare(ev);
   $("#evTx").onclick = () => txStart(ev.id, ev.nombre);
@@ -789,10 +791,10 @@ async function loadEvento(id) {
     if (b && b.dataset.mv) {
       const ids = secs.map((s) => s.id), i = ids.indexOf(sid), j = i + +b.dataset.mv;
       [ids[i], ids[j]] = [ids[j], ids[i]];
-      await run(() => api(`api/eventos/${ev.id}/orden`, { method: "PUT", json: { ids } }));
+      vocesAviso(await run(() => api(`api/eventos/${ev.id}/orden`, { method: "PUT", json: { ids } })));
       loadEvento(ev.id);
     } else if (b && "rm" in b.dataset) {
-      await run(() => api(`api/eventos/${ev.id}/secciones/${sid}`, { method: "DELETE" }));
+      vocesAviso(await run(() => api(`api/eventos/${ev.id}/secciones/${sid}`, { method: "DELETE" })));
       loadEventos();
     }
   };
@@ -802,6 +804,60 @@ async function loadEvento(id) {
     await run(() => api(`api/eventos/${ev.id}/secciones/${sid}/contabilizable`, { method: "PUT", json: { value: e.target.checked } }));
     loadEvento(ev.id);
   };
+}
+/* ── Voces por turno (issue #7) ───────────────────────────────────────────── */
+const vozCorta = (n) => String(n || "").replace(/^[a-z]{2,3}-[A-Z0-9]{2,8}-/, "").replace(/Neural$/, "");
+/* En el renglón de una sección de voz: con qué voz sale y si se está generando otra vez */
+function secVozTxt(s, ev) {
+  if (s.tipo !== "TTS") return "";
+  let v = "";
+  if (s.voz_propia) v = vozCorta((anVozDe(s) || {}).azure_voice);
+  else if ((ev.voces || []).length && s.voz_turno) v = vozCorta((anVozDe({ voz: s.voz_turno }) || {}).azure_voice) + " · " + LG("turno", "rotation");
+  return (v ? ` · 🎙 <span translate="no">${esc(v)}</span>` : "") + (s.generando ? " · ⏳ " + LG("generando la voz", "generating the voice") : "");
+}
+function vocesAviso(r) {
+  const n = r && r.voces_cambian;
+  if (n) toast(LG(`${n} sección${n === 1 ? "" : "es"} cambia${n === 1 ? "" : "n"} de voz por turno: se generan otra vez en segundo plano`,
+    `${n} section${n === 1 ? "" : "s"} change voice by rotation: regenerating in the background`));
+}
+async function renderVoces(ev) {
+  const box = $("#evVoces"); if (!box) return;
+  const tts = ev.secciones.filter((s) => s.tipo === "TTS");
+  if (!tts.length && !(ev.voces || []).length) { box.innerHTML = ""; return; }
+  const azure = ((S.cfg && S.cfg.tts_engine) || "azure") === "azure";
+  const lista = (ev.voces || []).slice();
+  const libres = tts.filter((s) => !s.voz_propia).length;
+  const pinta = () => {
+    box.innerHTML = `<h3>🎙 Voces por turno</h3>
+      <p class="muted" style="margin:0 0 8px">${LG(`Las secciones de voz sin voz propia (${libres} en este evento) toman una voz de la lista por turno, en el orden del evento: la primera la voz 1, la segunda la voz 2… y vuelta a empezar. Las de audio no gastan turno y la voz propia de una sección sigue mandando.`,
+        `Voice sections without their own voice (${libres} in this event) take a voice from the list in turn, in the event's order: the first one voice 1, the second voice 2… and around again. Audio sections don't use a turn and a section's own voice still wins.`)}</p>
+      ${azure ? "" : `<p class="warn-txt">⚠ ${LG("Las voces por turno son de Azure: con otro motor de voz (Ajustes → Voz) no se usan.", "Rotation voices are Azure voices: with another voice engine (Settings → Voice) they aren't used.")}</p>`}
+      ${lista.map((n, i) => `<div class="link-row"><span class="when">${LG("Voz", "Voice")} ${i + 1}</span><span translate="no">${esc(vozCorta(n))} <small class="muted">${esc(n)}</small></span>
+        <span class="mini"><button class="btn" data-vmv="-1" data-i="${i}" ${i ? "" : "disabled"}>↑</button><button class="btn" data-vmv="1" data-i="${i}" ${i < lista.length - 1 ? "" : "disabled"}>↓</button><button class="btn" data-vrm="${i}">✕</button></span></div>`).join("")
+        || `<p class="muted" style="margin:0 0 8px">${LG("Sin voces por turno: cada sección sale con la suya o con la de Ajustes.", "No rotation voices: each section uses its own or the one in Settings.")}</p>`}
+      <div class="row gap wrap" style="margin-top:8px"><select id="evVozSel" style="max-width:320px"><option value="">${LG("Cargando voces…", "Loading voices…")}</option></select>
+        <button type="button" class="btn" id="evVozAdd">＋ ${LG("Agregar", "Add")}</button>
+        <button type="button" class="btn primary" id="evVozSave">${LG("Guardar voces", "Save voices")}</button></div>`;
+    const sel = $("#evVozSel");
+    const llena = () => {
+      sel.innerHTML = (S.anVoces || []).map((v) => `<option value="${esc(v.name)}">${esc(v.display)} · ${esc(v.locale)}</option>`).join("");
+    };
+    if (S.anVoces) llena();
+    else if (azure) api("api/anuncios/voces").then((r) => { S.anVoces = r.voces; llena(); })
+      .catch((e) => { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; });
+    else sel.innerHTML = "";
+    $("#evVozAdd").onclick = () => { if (!sel.value) return; lista.push(sel.value); pinta(); };
+    $("#evVozSave").onclick = async () => {
+      const r = await run(() => api(`api/eventos/${ev.id}/voces`, { method: "PUT", json: { voces: lista } }), LG("Voces guardadas", "Voices saved"));
+      vocesAviso(r); loadEvento(ev.id);
+    };
+  };
+  box.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.vrm !== undefined) { lista.splice(+b.dataset.vrm, 1); pinta(); }
+    else if (b.dataset.vmv) { const i = +b.dataset.i, j = i + +b.dataset.vmv; [lista[i], lista[j]] = [lista[j], lista[i]]; pinta(); }
+  };
+  pinta();
 }
 /* ── Exportar secciones a un solo archivo ────────────────────────────────── */
 async function exportForm(ev) {

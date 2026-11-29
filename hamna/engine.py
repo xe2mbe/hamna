@@ -228,7 +228,8 @@ class Engine:
                 self.note("«{}»: {}".format(sec["nombre"], nota), "warn")
         out = paths.tmp_dir() / "regen_{}_{}".format(sec['id'], uuid.uuid4().hex[:6])
         from . import anuncios
-        c2 = anuncios.cfg_con_voz(cfg, sec.get("voz"))
+        from . import turnos
+        c2 = anuncios.cfg_con_voz(cfg, turnos.efectiva(sec))
         try:
             try:
                 src = tts.synthesize(texto, c2, out, ctx, respaldo=c2 is cfg)

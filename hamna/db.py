@@ -149,12 +149,19 @@ def init_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(secciones)")]
         if "voz" not in cols:
             c.execute("ALTER TABLE secciones ADD COLUMN voz TEXT DEFAULT ''")
+        # La voz que le tocó por turno en su evento (turnos.py), aparte de la propia
+        if "voz_turno" not in cols:
+            c.execute("ALTER TABLE secciones ADD COLUMN voz_turno TEXT DEFAULT ''")
         # Numeración automática de emisiones (ver numeracion.py)
         cols = [r[1] for r in c.execute("PRAGMA table_info(eventos)")]
         if "num_auto" not in cols:
             c.execute("ALTER TABLE eventos ADD COLUMN num_auto INTEGER DEFAULT 0")
             c.execute("ALTER TABLE eventos ADD COLUMN num_ref_fecha TEXT DEFAULT ''")
             c.execute("ALTER TABLE eventos ADD COLUMN num_ref_global INTEGER")
+        # Voces por turno del evento (JSON con nombres de voces de Azure; turnos.py)
+        cols = [r[1] for r in c.execute("PRAGMA table_info(eventos)")]
+        if "voces_turno" not in cols:
+            c.execute("ALTER TABLE eventos ADD COLUMN voces_turno TEXT DEFAULT ''")
         if c.execute("SELECT COUNT(*) FROM eventos_type").fetchone()[0] == 0:
             c.executemany("INSERT INTO eventos_type (nombre) VALUES (?)", [
                 ("Transmisión en Vivo",), ("Grabación",),
@@ -182,7 +189,7 @@ _SEC_SELECT = """
     SELECT s.id, s.nombre, ts.nombre AS tipo, s.ruta_archivo, s.texto_tts,
            s.duracion, s.regenerar_antes, s.titulo, s.descripcion, s.creado_en,
            s.anterior_archivo, s.anterior_duracion, s.anterior_fecha,
-           s.renovar, s.audio_ts, s.anterior_ts, s.url, s.url_falla, s.voz
+           s.renovar, s.audio_ts, s.anterior_ts, s.url, s.url_falla, s.voz, s.voz_turno
     FROM secciones s LEFT JOIN tipos_seccion ts ON ts.id = s.tipo_seccion_id
 """
 
@@ -214,7 +221,7 @@ def update_seccion(sid, **fields):
     allowed = {"nombre", "ruta_archivo", "texto_tts", "duracion",
                "regenerar_antes", "titulo", "descripcion",
                "anterior_archivo", "anterior_duracion", "anterior_fecha",
-               "renovar", "audio_ts", "anterior_ts", "url", "url_falla", "voz"}
+               "renovar", "audio_ts", "anterior_ts", "url", "url_falla", "voz", "voz_turno"}
     sets, vals = [], []
     for k, v in fields.items():
         if k in allowed:
@@ -252,9 +259,13 @@ def get_eventos():
 def get_evento(eid):
     return row("""
         SELECT e.id, e.nombre, e.numero, e.tipo_evento_id, et.nombre AS tipo,
-               e.num_auto, e.num_ref_fecha, e.num_ref_global
+               e.num_auto, e.num_ref_fecha, e.num_ref_global, e.voces_turno
         FROM eventos e LEFT JOIN eventos_type et ON et.id = e.tipo_evento_id
         WHERE e.id=?""", (eid,))
+
+
+def set_voces_turno(eid, voces_json):
+    execute("UPDATE eventos SET voces_turno=? WHERE id=?", (voces_json or "", eid))
 
 
 def insert_evento(nombre, tipo_evento_id=None, numero=None):
@@ -281,7 +292,7 @@ def get_secciones_by_evento(eid):
     return rows("""
         SELECT s.id, s.nombre, ts.nombre AS tipo, s.ruta_archivo, s.texto_tts,
                s.duracion, s.regenerar_antes, s.titulo, s.descripcion,
-               s.renovar, s.audio_ts, s.url, s.url_falla, s.voz, es.orden, es.contabilizable
+               s.renovar, s.audio_ts, s.url, s.url_falla, s.voz, s.voz_turno, es.orden, es.contabilizable
         FROM secciones s
         JOIN evento_secciones es ON es.seccion_id = s.id
         LEFT JOIN tipos_seccion ts ON ts.id = s.tipo_seccion_id

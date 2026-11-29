@@ -14,7 +14,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import VERSION, anuncios, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
+from . import VERSION, anuncios, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
 from .engine import engine
 from .live import live
 from .web import App, HTTPError, Response, jsonr, send_file
@@ -612,7 +612,7 @@ def _generate_tts(sid):
         return
     cfg = settings.load()
     ctx = {"titulo": s.get("titulo") or s["nombre"], "descripcion": s.get("descripcion") or ""}
-    c2 = anuncios.cfg_con_voz(cfg, s.get("voz"))
+    c2 = anuncios.cfg_con_voz(cfg, turnos.efectiva(s))      # la propia, o la de su turno en el evento
     src = tts.synthesize(s["texto_tts"], c2, paths.tmp_dir() / ("tts_" + uuid.uuid4().hex[:8]), ctx, respaldo=c2 is cfg)
     dest = paths.audios_dir() / "{}_{}{}".format(sid, safe_name(s["nombre"]), src.suffix)
     shutil.move(str(src), str(dest))
@@ -662,11 +662,18 @@ def _apply_section(req, sid, tipo, is_new):
         _b, up = biblioteca.como_subida(int(form["biblioteca_id"]))
     if up:
         fields.update(_reemplazar_audio(sid, up))
+    antes_propia = turnos.propia(db.get_seccion(sid) or {})
     db.update_seccion(sid, **fields)
     if up and not settings.load().get("keep_originals", True):
         _compact_section(sid)
-    if tipo == "TTS" and (is_new or truthy(form.get("generar", "0"))):
+    otras = []
+    if tipo == "TTS" and "voz" in fields and turnos.propia(fields) != antes_propia:
+        # puso o quitó su voz propia: en los eventos con voces por turno se recorren los turnos de las demás
+        for eid in turnos.eventos_de(sid):
+            otras += turnos.asignar(eid)
+    if tipo == "TTS" and (is_new or truthy(form.get("generar", "0")) or sid in otras):
         _generate_tts(sid)
+    _rehacer_turnos([x for x in otras if x != sid])
 
 
 # ── Mis secciones (rol colaborador) ──────────────────────────────────────────
@@ -1301,6 +1308,12 @@ def evento(req, eid):
     if not ev:
         raise HTTPError(404)
     ev["secciones"] = [_sec_out(s) for s in db.get_secciones_by_evento(eid)]
+    ev["voces"] = turnos.voces(ev)
+    with _turnos_lock:
+        pend = set(_turnos_cola)
+    for s in ev["secciones"]:
+        s["voz_propia"] = turnos.propia(s)
+        s["generando"] = s["id"] in pend
     ev["conexiones"] = db.get_conexiones(eid)
     try:
         ev["num_calc"] = numeracion.calcular(ev)      # también sin activar: para sugerir la referencia
@@ -1421,20 +1434,69 @@ def _prep_bg(evento_id):
 def evento_add_sec(req, eid):
     for sid in req.json().get("ids", []):
         db.add_seccion_to_evento(eid, int(sid))
-    _prep_bg(eid)
-    return ok()
+    n = _rehacer_turnos(turnos.asignar(eid), eid)
+    if not n:
+        _prep_bg(eid)
+    return ok(voces_cambian=n)
 
 
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>", ("DELETE",))
 def evento_rm_sec(req, eid, sid):
     db.remove_seccion_from_evento(eid, sid)
-    return ok()
+    return ok(voces_cambian=_rehacer_turnos(turnos.asignar(eid), eid))
 
 
 @app.route("/api/eventos/<int:eid>/orden", ("PUT",))
 def evento_orden(req, eid):
     db.set_orden_evento(eid, [int(x) for x in req.json().get("ids", [])])
-    return ok()
+    return ok(voces_cambian=_rehacer_turnos(turnos.asignar(eid), eid))
+
+
+@app.route("/api/eventos/<int:eid>/voces", ("PUT",))
+def evento_voces(req, eid):
+    """Voces por turno del evento: la lista (nombres de Azure, en orden). Vacía = cada sección con la suya o la de Ajustes."""
+    if not db.get_evento(eid):
+        raise HTTPError(404)
+    lista = turnos.limpiar(req.json().get("voces"))
+    db.set_voces_turno(eid, json.dumps(lista) if lista else "")
+    log.info("%s puso %d voces por turno en el evento #%s", req.user["usuario"], len(lista), eid)
+    return ok(voces=lista, voces_cambian=_rehacer_turnos(turnos.asignar(eid, limpiar_si_vacio=True), eid))
+
+
+# Secciones que cambiaron de voz por turno: se vuelven a generar en segundo plano, una por una
+_turnos_cola = []
+_turnos_lock = threading.Lock()
+
+
+def _rehacer_turnos(ids, eid=None):
+    """Encola la voz de esas secciones; al terminar prepara el evento. Devuelve cuántas se encolaron."""
+    ids = [int(x) for x in ids or []]
+    if not ids:
+        return 0
+    with _turnos_lock:
+        trabajando = bool(_turnos_cola)
+        for sid in ids:
+            if sid not in _turnos_cola:
+                _turnos_cola.append(sid)
+    if not trabajando:
+        def work():
+            while True:
+                with _turnos_lock:
+                    if not _turnos_cola:
+                        break
+                    sid = _turnos_cola[0]
+                try:
+                    _generate_tts(sid)
+                except Exception as e:
+                    log.warning("No pude volver a generar la voz por turno de la sección #%s: %s", sid, e)
+                finally:
+                    with _turnos_lock:
+                        if _turnos_cola and _turnos_cola[0] == sid:
+                            _turnos_cola.pop(0)
+            if eid:
+                _prep_bg(eid)
+        threading.Thread(target=work, daemon=True, name="hamna-turnos").start()
+    return len(ids)
 
 
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>/contabilizable", ("PUT",))
