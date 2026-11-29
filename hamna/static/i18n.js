@@ -29,6 +29,10 @@
     // Programación → Eventos | Anuncios
     "📅 Eventos": "📅 Events", "📢 Anuncios": "📢 Announcements", "🔑 Sin claves": "🔑 Without keys", "(recomendado)": "(recommended)", "(si es otro nodo tuyo, déjalo con claves: así se puede restaurar completo)": "(if it's another node of yours, keep the keys: that way it can be fully restored)", "(voz, Telegram, códigos y acceso a la nube; al restaurarlo, el nodo conserva las suyas)": "(voice, Telegram, codes and cloud access; when restored, the node keeps its own)", "📚 Biblioteca": "📚 Library", "Buscar por nombre, notas o texto": "Search by name, notes or text", "Más recientes": "Most recent", "Por nombre": "By name", "＋ Agregar": "＋ Add", "📄 Cargar varios .txt": "📄 Load several .txt", "Una entrada por archivo, con el nombre del archivo": "One entry per file, named after the file", "Ordenar": "Sort", "＋ Nuevo anuncio": "＋ New announcement",
     "Bitácora de anuncios": "Announcement log", "Anuncios cortos que el nodo transmite solo": "Short announcements the node transmits on its own",
+    // Programación: días sin transmisión y fecha de fin
+    "Hasta (opcional)": "Until (optional)", "Último día de la serie. Vacío = sigue sin fin.": "Last day of the series. Empty = it never ends.",
+    "No sale estos días": "Not on air on these days",
+    "Días en que no se transmite aunque la repetición diga que toca (Navidad, Año Nuevo, un concurso…). Tampoco cuentan para la numeración.": "Days when it doesn't go out even if the repetition says it should (Christmas, New Year, a contest…). They don't count for the numbering either.",
     // Bot de Telegram apagado (perfil, sin ser administrador)
     "El bot de Telegram no está activo en este nodo. Pídele al administrador que lo active.":
       "The Telegram bot isn't active on this node. Ask the administrator to turn it on.",
@@ -603,9 +607,6 @@
     "Copia el código ahora: por seguridad no se vuelve a mostrar.": "Copy the code now: for security it is not shown again.",
     "Copiar código": "Copy code", "Código copiado": "Code copied",
     "💾 Si falla el respaldo automático": "💾 If the automatic backup fails",
-    "Hasta (opcional)": "Until (optional)", "Último día de la serie. Vacío = sigue sin fin.": "Last day of the series. Empty = it never ends.",
-    "No sale estos días": "Not on air on these days",
-    "Días en que no se transmite aunque la repetición diga que toca (Navidad, Año Nuevo, un concurso…). Tampoco cuentan para la numeración.": "Days when it doesn't go out even if the repetition says it should (Christmas, New Year, a contest…). They don't count for the numbering either.",
     "Primero configura y guarda al menos un destino (otro nodo o nube)": "First set up and save at least one destination (another node or the cloud)",
     "Ya se está haciendo un respaldo": "A backup is already running",
     "Falta el código de acceso del nodo destino": "The destination node's access code is missing",
