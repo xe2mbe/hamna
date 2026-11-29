@@ -45,6 +45,7 @@ KINDS = {
     "colaborador": "tg_on_collab",   # un colaborador subió el audio de una sección
     "nodos": "tg_on_nodes",          # un nodo dejó de reportar al hub (o volvió)
     "grabacion": "tg_on_rec",        # empezó / terminó una grabación
+    "anuncio": "tg_on_anuncio",      # un anuncio se saltó (canal ocupado) o falló
 }
 MAX_LINES = 40          # Telegram corta en 4096 caracteres
 

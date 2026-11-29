@@ -792,6 +792,23 @@ def _anotar(a, estado, detalle=""):
         c.execute("UPDATE anuncios SET ultimo=?, ultimo_estado=? WHERE id=?", (cuando, estado, a["id"]))
         c.execute("DELETE FROM anuncios_bitacora WHERE id <= (SELECT MAX(id) FROM anuncios_bitacora) - ?",
                   (BITACORA_MAX,))
+    if estado in ("saltado", "error"):
+        _avisar_falla(a, estado, detalle)
+
+
+def _avisar_falla(a, estado, detalle):
+    """Aviso por Telegram (Ajustes → Avisos, apagado de fábrica) de un anuncio que se saltó o falló.
+    El mismo anuncio con el mismo estado no se repite en 15 min (notify.send, dedupe)."""
+    try:
+        from . import notify
+        icono, que = ("⏭", "se saltó") if estado == "saltado" else ("❌", "falló")
+        txt = "{} El anuncio <b>{}</b> {}".format(icono, notify.esc(a.get("nombre") or "?"), que)
+        if detalle:
+            txt += "\n" + notify.esc(detalle[:300])
+        clave = a.get("id") or a.get("nombre") or ""
+        notify.send("anuncio", txt, dedupe="anuncio:{}:{}".format(clave, estado))
+    except Exception:
+        log.exception("No pude mandar el aviso del anuncio")
 
 
 # ── Al aire ──────────────────────────────────────────────────────────────────

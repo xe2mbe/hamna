@@ -358,6 +358,7 @@ In **Settings → Alerts** (administrators) HAMNA can send you a Telegram messag
 - ❌ an event couldn't start or ended with an error;
 - ⚠ the **check 30 minutes before** each scheduled event found a problem: sections without audio, the node isn't responding, the Azure key is missing for voices that are regenerated, low disk space, or the last sync failed;
 - ❌ an automatic sync from another node or an automatic backup failed;
+- optional, off by default: 📢 an announcement was skipped (the channel stayed busy) or failed (voice, audio, or text from an address);
 - ⚠ equipment health got worse (see [Equipment health](#equipment-health-and-diagnostics)), a node on the panel stopped reporting, or a voice engine failed;
 - optional: N minutes before each scheduled event (one or several alerts), a summary at start and end, each section as it starts, recordings, and when a contributor uploads their audio.
 
@@ -886,6 +887,7 @@ En **Ajustes → Avisos** (administradores) HAMNA puede mandarte un mensaje de T
 - ❌ un evento no pudo iniciar o terminó con error;
 - ⚠ la **revisión 30 minutos antes** de cada evento programado encontró un problema: secciones sin audio, el nodo no responde, falta la clave de Azure para las voces que se regeneran, poco disco, o la última sincronización falló;
 - ❌ falló una sincronización automática desde otro nodo o un respaldo automático;
+- opcional, apagado de fábrica: 📢 un anuncio se saltó (el canal siguió ocupado) o falló (la voz, el audio o el texto desde una dirección);
 - ⚠ la salud del equipo empeoró (ver [Salud del equipo](#salud-del-equipo-y-diagnóstico)), un nodo del panel dejó de reportar, o un motor de voz falló;
 - opcional: N minutos antes de cada evento programado (uno o varios avisos), resumen al iniciar y al terminar, cada sección que empieza, grabaciones, y cuando un colaborador sube su audio.
 
