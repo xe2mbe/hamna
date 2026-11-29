@@ -30,6 +30,8 @@
       "People who connect to the node with an app (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Each one has their own username and password. These aren't the users of this page. Changes apply right away, without restarting Asterisk or dropping anyone.",
     "🎛 Permitir que el hub controle este nodo desde su bot de Telegram (conexiones, anuncios, salud…). Quién puede hacerlo lo decide el administrador del hub, nodo por nodo.": "🎛 Let the hub control this node from its Telegram bot (connections, announcements, health…). Who can do it is decided by the hub's administrator, node by node.",
     // Programación → Eventos | Anuncios
+    // Eventos: voces por turno
+    "🎙 Voces por turno": "🎙 Rotation voices",
     "📅 Eventos": "📅 Events", "📢 Anuncios": "📢 Announcements", "🔑 Sin claves": "🔑 Without keys", "(recomendado)": "(recommended)", "(si es otro nodo tuyo, déjalo con claves: así se puede restaurar completo)": "(if it's another node of yours, keep the keys: that way it can be fully restored)", "(voz, Telegram, códigos y acceso a la nube; al restaurarlo, el nodo conserva las suyas)": "(voice, Telegram, codes and cloud access; when restored, the node keeps its own)", "📚 Biblioteca": "📚 Library", "Buscar por nombre, notas o texto": "Search by name, notes or text", "Más recientes": "Most recent", "Por nombre": "By name", "＋ Agregar": "＋ Add", "📄 Cargar varios .txt": "📄 Load several .txt", "Una entrada por archivo, con el nombre del archivo": "One entry per file, named after the file", "Ordenar": "Sort", "＋ Nuevo anuncio": "＋ New announcement",
     "Bitácora de anuncios": "Announcement log", "Anuncios cortos que el nodo transmite solo": "Short announcements the node transmits on its own",
     // Programación: días sin transmisión y fecha de fin
@@ -611,7 +613,6 @@
     "Copiar código": "Copy code", "Código copiado": "Code copied",
     "💾 Si falla el respaldo automático": "💾 If the automatic backup fails",
     "📢 Un anuncio se saltó (el canal siguió ocupado) o falló (voz, audio o texto desde una dirección)": "📢 An announcement was skipped (the channel stayed busy) or failed (voice, audio or text from an address)",
-    "🎙 Voces por turno": "🎙 Rotation voices",
     "Primero configura y guarda al menos un destino (otro nodo o nube)": "First set up and save at least one destination (another node or the cloud)",
     "Ya se está haciendo un respaldo": "A backup is already running",
     "Falta el código de acceso del nodo destino": "The destination node's access code is missing",
