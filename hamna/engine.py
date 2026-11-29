@@ -36,6 +36,17 @@ class Stopped(Exception):
     pass
 
 
+
+def _fechas(valor):
+    """«2026-12-24, 2026-12-25» → {date, date}. Lo que no se entiende se ignora."""
+    out = set()
+    for p in str(valor or "").replace(";", ",").split(","):
+        try:
+            out.add(dt.datetime.strptime(p.strip(), "%Y-%m-%d").date())
+        except ValueError:
+            pass
+    return out
+
 class Engine:
     def __init__(self):
         self._lock = threading.RLock()
@@ -562,7 +573,35 @@ class Engine:
 
     # ── Programador ──────────────────────────────────────────────────────────
     @staticmethod
-    def applies_today(row, day):
+    def sin_dias(row):
+        """Los días en que esa programación no sale (set de date)."""
+        return _fechas(row.get("sin_dias"))
+
+    @staticmethod
+    def fin(row):
+        """Último día de la serie (date) o None si no tiene fin."""
+        f = _fechas(row.get("hasta"))
+        return min(f) if f else None
+
+    @classmethod
+    def applies_today(cls, row, day):
+        """¿Sale ese día? La repetición, sin los «días sin transmisión» y sin pasar de la fecha de fin."""
+        if not cls.toca_por_repeticion(row, day):
+            return False
+        fin = cls.fin(row)
+        if fin and day > fin:
+            return False
+        return day not in cls.sin_dias(row)
+
+    @classmethod
+    def saltos(cls, row, desde, n=6):
+        """Los próximos días (desde *desde*) en que tocaría pero no sale por la lista de días sin transmisión."""
+        fin = cls.fin(row)
+        return sorted(d for d in cls.sin_dias(row)
+                      if d >= desde and (not fin or d <= fin) and cls.toca_por_repeticion(row, d))[:n]
+
+    @staticmethod
+    def toca_por_repeticion(row, day):
         rec = (row.get("recurrencia") or "ninguna").lower()
         fecha = row.get("fecha") or ""
         try:
@@ -606,6 +645,10 @@ class Engine:
     def next_run(cls, row, now = None):
         now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
         days = 8 if row.get("recurrencia") != "ninguna" else 400
+        if days < 400:
+            # cada día sin transmisión por delante puede recorrer la próxima una semana (semanal)
+            hoy = now.date()
+            days = min(400, days + 7 * sum(1 for d in cls.sin_dias(row) if d >= hoy))
         occ = cls.occurrences(row, now, now + dt.timedelta(days=days))
         return min(occ) if occ else None
 

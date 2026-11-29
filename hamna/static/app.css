@@ -1175,3 +1175,7 @@ textarea.pron-ta { position: relative; background: transparent !important; displ
 .hlink:hover b, .hlink:focus-visible b { text-decoration: underline dotted; text-underline-offset: 3px; }
 .hm-acc { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .hm-acc .btn { justify-content: flex-start; }
+
+/* Programación: días sin transmisión */
+.prog-saltos s { color: var(--text3); }
+.btn-x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0 0 4px; font: inherit; line-height: 1; }

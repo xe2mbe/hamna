@@ -119,6 +119,11 @@ def init_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(programacion)")]
         if "zona" not in cols:
             c.execute("ALTER TABLE programacion ADD COLUMN zona TEXT DEFAULT ''")
+        # Días en que no sale (AAAA-MM-DD separados por coma) y último día de la serie ('' = sin fin)
+        if "sin_dias" not in cols:
+            c.execute("ALTER TABLE programacion ADD COLUMN sin_dias TEXT DEFAULT ''")
+        if "hasta" not in cols:
+            c.execute("ALTER TABLE programacion ADD COLUMN hasta TEXT DEFAULT ''")
         # Versión anterior del audio de cada sección (audios/anteriores/)
         cols = [r[1] for r in c.execute("PRAGMA table_info(secciones)")]
         if "anterior_archivo" not in cols:
@@ -314,7 +319,7 @@ def set_contabilizable(eid, sid, value):
 def get_programacion(solo_activos=False):
     where = "WHERE p.activo = 1" if solo_activos else ""
     return rows("""
-        SELECT p.id, p.evento_id, p.fecha, p.hora, p.recurrencia, p.activo, p.zona,
+        SELECT p.id, p.evento_id, p.fecha, p.hora, p.recurrencia, p.activo, p.zona, p.sin_dias, p.hasta,
                e.nombre AS evento_nombre, et.nombre AS evento_tipo
         FROM programacion p
         JOIN eventos e ON e.id = p.evento_id
@@ -323,14 +328,15 @@ def get_programacion(solo_activos=False):
         ORDER BY p.hora, p.fecha""")
 
 
-def insert_programacion(eid, fecha, hora, recurrencia="ninguna", activo=True, zona=""):
-    return execute("INSERT INTO programacion (evento_id, fecha, hora, recurrencia, activo, zona)"
-                   " VALUES (?,?,?,?,?,?)", (eid, fecha, hora, recurrencia, int(bool(activo)), zona or ""))
+def insert_programacion(eid, fecha, hora, recurrencia="ninguna", activo=True, zona="", sin_dias="", hasta=""):
+    return execute("INSERT INTO programacion (evento_id, fecha, hora, recurrencia, activo, zona, sin_dias, hasta)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (eid, fecha, hora, recurrencia, int(bool(activo)), zona or "", sin_dias or "", hasta or ""))
 
 
-def update_programacion(pid, eid, fecha, hora, recurrencia, activo, zona=""):
-    execute("UPDATE programacion SET evento_id=?, fecha=?, hora=?, recurrencia=?, activo=?, zona=?"
-            " WHERE id=?", (eid, fecha, hora, recurrencia, int(bool(activo)), zona or "", pid))
+def update_programacion(pid, eid, fecha, hora, recurrencia, activo, zona="", sin_dias="", hasta=""):
+    execute("UPDATE programacion SET evento_id=?, fecha=?, hora=?, recurrencia=?, activo=?, zona=?, sin_dias=?, hasta=?"
+            " WHERE id=?", (eid, fecha, hora, recurrencia, int(bool(activo)), zona or "", sin_dias or "", hasta or "", pid))
 
 
 def delete_programacion(pid):

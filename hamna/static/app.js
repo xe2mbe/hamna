@@ -509,6 +509,17 @@ function cambioText(c) {
   return `A partir del ${d} ${MESES[m - 1]} ${y} será a las ${c.hora_local}${h}`;
 }
 
+/* "2026-12-24" → "24 Dic" (o "24 Dic 2027" si no es de este año) */
+function diaCorto(s, conAnio) {
+  const [y, m, d] = String(s).split("-").map(Number);
+  if (!y || !m || !d) return s;
+  const mes = LG(MESES[m - 1], ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]);
+  return `${d} ${mes}` + (conAnio || y !== new Date().getFullYear() ? " " + y : "");
+}
+function progFinTxt(p) {
+  if (!p.hasta || p.recurrencia === "ninguna") return "";
+  return `<div class="meta">${p.terminada ? LG("La serie terminó el ", "The series ended on ") : LG("Hasta el ", "Until ")}${esc(diaCorto(p.hasta, true))}</div>`;
+}
 function recText(p) {
   if (p.recurrencia === "semanal") return "Cada " + DIAS[new Date(p.fecha + "T12:00").getDay()];
   if (p.recurrencia === "ninguna") return "Una vez · " + p.fecha;
@@ -549,6 +560,7 @@ function progCard(p, { live = null, today = "", next = false, acciones = "" } = 
       <div class="meta">${esc(recText(p))}${p.evento_tipo ? " · " + esc(p.evento_tipo) : ""}</div>
       ${p.zona && p.zona !== p.nodo_zona ? `<div class="meta here">Se emite desde: <b>${esc(p.hora)} ${esc(p.zona_corta || zoneShort(p))}</b></div>` : ""}
       ${p.cambio ? `<div class="meta tz-warn">${esc(cambioText(p.cambio))}</div>` : ""}
+      ${progFinTxt(p)}${(p.saltos || []).length ? `<div class="meta prog-saltos">${LG("No sale", "Not on air")}: ${p.saltos.map((d) => `<s>${esc(diaCorto(d))}</s>`).join(" · ")}</div>` : ""}
       <div class="meta" data-left="${p.faltan_s ?? ""}">${p.activo ? (p.proxima ? "Próxima: " + esc(p.proxima) + " · en <b class='left'>" + fmtLeft(p.faltan_s) + "</b>" : "Sin próximas fechas") : "Desactivada"}</div>
       ${progTimeline(p)}
       <div class="actions">${acciones}</div></div></div>`;
@@ -654,6 +666,14 @@ async function progForm(p) {
       <label>Se repite<select name="recurrencia">${Object.entries(REC).map(([k, v]) =>
         `<option value="${k}" ${k === p.recurrencia ? "selected" : ""}>${v}</option>`).join("")}</select>
         <small id="recHint"></small></label>
+      <div id="pfSerie">
+        <label>Hasta (opcional)<input type="date" name="hasta" value="${esc(p.hasta || "")}">
+          <small>Último día de la serie. Vacío = sigue sin fin.</small></label>
+        <label>No sale estos días
+          <div class="row gap"><input type="date" id="pfSinDia"><button type="button" class="btn sm" id="pfSinAdd">＋ Agregar</button></div>
+          <small>Días en que no se transmite aunque la repetición diga que toca (Navidad, Año Nuevo, un concurso…). Tampoco cuentan para la numeración.</small></label>
+        <div class="row gap wrap" id="pfSinList"></div>
+      </div>
       <label class="check"><input type="checkbox" name="activo" ${p.activo ? "checked" : ""}> Activa</label>
       <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn primary">Guardar</button></div>
@@ -666,11 +686,30 @@ async function progForm(p) {
     const z = f.zona.value || S.zonas.nodo || "", u = zonedToUtc(f.fecha.value, f.hora.value, z);
     $("#utcHint").textContent = u ? "(" + u.replace(/^(\d\d:\d\d)/, "$1 UTC") + ")" : "";
   };
-  f.oninput = () => { hint(); utc(); }; f.onchange = utc; hint(); utc();
+  // Días sin transmisión: chips con ✕; solo para lo que se repite
+  let sinDias = String(p.sin_dias || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const pintaSin = () => {
+    $("#pfSinList").innerHTML = sinDias.map((d) => `<span class="chip warn">${esc(diaCorto(d, true))}
+      <button type="button" class="btn-x" data-quita="${esc(d)}" aria-label="${LG("Quitar", "Remove")}">✕</button></span>`).join("");
+  };
+  const serie = () => $("#pfSerie").classList.toggle("hidden", f.recurrencia.value === "ninguna");
+  $("#pfSinAdd").onclick = () => {
+    const v = $("#pfSinDia").value;
+    if (!v) return toast(LG("Elige un día", "Pick a day"), true);
+    if (!sinDias.includes(v)) { sinDias.push(v); sinDias.sort(); }
+    $("#pfSinDia").value = ""; pintaSin();
+  };
+  $("#pfSinList").onclick = (e) => {
+    const b = e.target.closest("[data-quita]"); if (!b) return;
+    sinDias = sinDias.filter((d) => d !== b.dataset.quita); pintaSin();
+  };
+  pintaSin(); serie();
+  f.oninput = () => { hint(); utc(); serie(); }; f.onchange = utc; hint(); utc();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const data = { evento_id: +f.evento_id.value, fecha: f.fecha.value, hora: f.hora.value,
-      recurrencia: f.recurrencia.value, activo: f.activo.checked, zona: f.zona.value };
+      recurrencia: f.recurrencia.value, activo: f.activo.checked, zona: f.zona.value,
+      hasta: f.recurrencia.value === "ninguna" ? "" : f.hasta.value, sin_dias: f.recurrencia.value === "ninguna" ? [] : sinDias };
     await run(() => api("api/programacion" + (p.id ? "/" + p.id : ""), { method: p.id ? "PUT" : "POST", json: data }), "Guardado");
     closeModal(); loadProg();
   };

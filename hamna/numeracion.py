@@ -2,7 +2,8 @@
 HAMNA Web — numeración automática de emisiones.
 
 Los números salen del calendario, no de un contador: una emisión de prueba,
-un reinicio o restaurar un respaldo no los mueven.
+un reinicio o restaurar un respaldo no los mueven. Los «días sin transmisión» y
+lo que pase de la fecha de fin de una programación no cuentan: ese día no hay emisión.
 
   emision_anio  cuántas fechas de la programación del evento van en el año,
                 contando la de la emisión (el domingo 46 del año es la #46).
@@ -23,12 +24,15 @@ MAX_DIAS = 366 * 100
 
 def _pats(eid):
     out = []
-    for r in db.rows("SELECT fecha, hora, recurrencia, zona FROM programacion WHERE evento_id=? ORDER BY id", (eid,)):
+    from .engine import Engine
+    for r in db.rows("SELECT fecha, hora, recurrencia, zona, sin_dias, hasta FROM programacion WHERE evento_id=? ORDER BY id",
+                     (eid,)):
         try:
             f = dt.datetime.strptime(r["fecha"] or "", "%Y-%m-%d").date()
         except ValueError:
             continue
-        out.append(((r["recurrencia"] or "ninguna").lower(), f, r.get("zona") or "", r.get("hora") or ""))
+        out.append(((r["recurrencia"] or "ninguna").lower(), f, r.get("zona") or "", r.get("hora") or "",
+                    Engine.sin_dias(r), Engine.fin(r)))
     return out
 
 
@@ -36,7 +40,9 @@ def _toca(pats, d):
     """¿Hay emisión ese día? Las repetidas cuentan todo el año aunque la
     programación se haya creado después (el domingo 46 es el 46 aunque HAMNA
     empezara a transmitirlo en noviembre)."""
-    for rec, f, _z, _h in pats:
+    for rec, f, _z, _h, sin, fin in pats:
+        if d in sin or (fin and d > fin):
+            continue
         if rec == "ninguna":
             if d == f:
                 return True

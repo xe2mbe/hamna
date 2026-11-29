@@ -1476,6 +1476,12 @@ def _prog_rows(eventos=None):
             log.warning("Programación #%s: %s", r["id"], e)
             nxt = None
         r["proxima"] = nxt.strftime("%Y-%m-%d %H:%M") if nxt else None
+        # Días sin transmisión que vienen (para tacharlos en la tarjeta) y si la serie ya terminó
+        r["sin_dias"] = r.get("sin_dias") or ""
+        r["hasta"] = r.get("hasta") or ""
+        r["saltos"] = [d.isoformat() for d in engine.saltos(r, now.date())]
+        fin = engine.fin(r)
+        r["terminada"] = bool(fin and fin < now.date())
         r["faltan_s"] = int((nxt - now).total_seconds()) if nxt else None
         # Con zona propia: la hora en el nodo y si cambiará pronto (horario de verano)
         r["zona"] = r.get("zona") or ""
@@ -1521,7 +1527,20 @@ def _prog_fields(b):
         zona = ""
     if not tz.valid(zona):
         raise ValueError("Zona horaria desconocida: " + zona)
-    return eid, fecha, hora, rec, b.get("activo", True) not in (False, 0, "0", "false"), zona
+    # Días en que no sale (lista o texto con comas) y último día de la serie
+    sin = b.get("sin_dias") or []
+    if isinstance(sin, str):
+        sin = sin.replace(";", ",").split(",")
+    dias = sorted({parse_date(str(d).strip()).isoformat() for d in sin if str(d).strip()})
+    if len(dias) > 366:
+        raise ValueError("Demasiados días sin transmisión (máximo 366)")
+    hasta = (b.get("hasta") or "").strip()
+    if hasta:
+        if rec == "ninguna":
+            hasta = ""                          # una sola vez: no hay serie que terminar
+        elif parse_date(hasta) < parse_date(fecha):
+            raise ValueError("La fecha de fin es antes de la primera fecha")
+    return eid, fecha, hora, rec, b.get("activo", True) not in (False, 0, "0", "false"), zona, ",".join(dias), hasta
 
 
 @app.route("/api/actualizaciones", rol="admin")
