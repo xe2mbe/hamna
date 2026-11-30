@@ -1532,6 +1532,8 @@ def _prog_fields(b):
     if isinstance(sin, str):
         sin = sin.replace(";", ",").split(",")
     dias = sorted({parse_date(str(d).strip()).isoformat() for d in sin if str(d).strip()})
+    if rec == "ninguna":
+        dias = []                               # una sola vez: para no salir, se desactiva o se borra
     if len(dias) > 366:
         raise ValueError("Demasiados días sin transmisión (máximo 366)")
     hasta = (b.get("hasta") or "").strip()
