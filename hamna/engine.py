@@ -37,6 +37,17 @@ class Stopped(Exception):
 
 
 
+_nodo_cache = [None, frozenset()]
+
+
+def dias_nodo():
+    """Los días sin transmisión del nodo (Ajustes dias_sin_tx), como set de date. Se recalcula solo si cambian."""
+    txt = settings.get("dias_sin_tx") or ""
+    if txt != _nodo_cache[0]:
+        _nodo_cache[0], _nodo_cache[1] = txt, frozenset(_fechas(txt))
+    return set(_nodo_cache[1])
+
+
 def _fechas(valor):
     """«2026-12-24, 2026-12-25» → {date, date}. Lo que no se entiende se ignora."""
     out = set()
@@ -574,8 +585,10 @@ class Engine:
     # ── Programador ──────────────────────────────────────────────────────────
     @staticmethod
     def sin_dias(row):
-        """Los días en que esa programación no sale (set de date)."""
-        return _fechas(row.get("sin_dias"))
+        """Los días en que esa programación no sale (set de date): los suyos y los del nodo (Programación →
+        Días sin transmisión del nodo), que valen para todos los eventos, también los de «una sola vez».
+        Los anuncios no los usan: salen aunque sea un día sin transmisión."""
+        return _fechas(row.get("sin_dias")) | dias_nodo()
 
     @staticmethod
     def fin(row):

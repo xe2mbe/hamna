@@ -1801,6 +1801,27 @@ def zonas(req):
                   "zonas": [{"id": z, "nombre": n} for z, n in tz.ZONAS if tz.valid(z)]})
 
 
+@app.route("/api/dias-sin-tx")
+def dias_sin_tx_get(req):
+    """Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»)."""
+    hoy = dt.date.today().isoformat()
+    dias = [d for d in (settings.get("dias_sin_tx") or "").split(",") if d]
+    return ok(dias=dias, proximos=[d for d in dias if d >= hoy])
+
+
+@app.route("/api/dias-sin-tx", ("PUT",))
+def dias_sin_tx_put(req):
+    sin = req.json().get("dias") or []
+    if isinstance(sin, str):
+        sin = sin.replace(";", ",").split(",")
+    dias = sorted({parse_date(str(d).strip()).isoformat() for d in sin if str(d).strip()})
+    if len(dias) > 366:
+        raise ValueError("Demasiados días sin transmisión (máximo 366)")
+    settings.save({"dias_sin_tx": ",".join(dias)})
+    log.info("%s dejó %d días sin transmisión en el nodo", req.user["usuario"], len(dias))
+    return ok(dias=dias)
+
+
 @app.route("/api/programacion", ("POST",))
 def prog_new(req):
     f = _prog_fields(req.json())

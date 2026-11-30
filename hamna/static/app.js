@@ -500,6 +500,7 @@ async function loadProg() {
   $("#evCnt").textContent = prog.length || "";
   S.progLoaded = Date.now();
   renderProg();
+  renderDiasNodo();
   loadCronEntries().then((ch) => { if (ch && S.tab === "prog") renderProg(); });
 }
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -547,6 +548,48 @@ function renderProg() {
         <button class="btn sm danger-soft" data-act="del" data-id="${p.id}">Borrar</button>` })).join("");
   $("#nextCard").classList.add("hidden");
   tickProg();
+}
+/* Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»); los anuncios sí */
+async function renderDiasNodo() {
+  const box = $("#diasNodo"); if (!box) return;
+  let d; try { d = await api("api/dias-sin-tx"); } catch { box.innerHTML = ""; return; }
+  const prox = d.proximos || [];
+  box.innerHTML = `<span class="muted">🚫 ${LG("Días sin transmisión del nodo", "Node days off")}:</span>
+    ${prox.length ? prox.slice(0, 8).map((x) => `<span class="chip warn">${esc(diaCorto(x))}</span>`).join("") + (prox.length > 8 ? ` <span class="muted">+${prox.length - 8}</span>` : "")
+      : `<span class="muted">${LG("ninguno", "none")}</span>`}
+    ${S.me && S.me.rol === "lectura" ? "" : `<button type="button" class="btn sm" id="diasNodoEdit">${LG("Editar", "Edit")}</button>`}`;
+  const b = $("#diasNodoEdit"); if (b) b.onclick = () => diasNodoForm(d.dias || []);
+}
+function diasNodoForm(inicial) {
+  let dias = inicial.slice();
+  openModal(LG("Días sin transmisión del nodo", "Node days off"), `<form id="dnForm">
+    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Los anuncios y la fuente de avisos sí salen.",
+      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements and the alerts source still go out.")}</p>
+    <div class="row gap"><input type="date" id="dnDia"><button type="button" class="btn sm" id="dnAdd">＋ ${LG("Agregar", "Add")}</button></div>
+    <div class="row gap wrap" id="dnList" style="margin-top:10px"></div>
+    <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cancelar", "Cancel")}</button><button class="btn primary">${LG("Guardar", "Save")}</button></div></form>`);
+  const hoy = new Date().toISOString().slice(0, 10);
+  const pinta = () => {
+    $("#dnList").innerHTML = dias.length ? dias.map((x) => `<span class="chip warn ${x < hoy ? "off" : ""}">${esc(diaCorto(x, true))}
+      <button type="button" class="btn-x" data-quita="${esc(x)}" aria-label="${LG("Quitar", "Remove")}">✕</button></span>`).join("")
+      : `<span class="muted">${LG("Sin días: todos los eventos salen como están programados.", "No days: every event goes out as scheduled.")}</span>`;
+  };
+  $("#dnAdd").onclick = () => {
+    const v = $("#dnDia").value;
+    if (!v) return toast(LG("Elige un día", "Pick a day"), true);
+    if (!dias.includes(v)) { dias.push(v); dias.sort(); }
+    $("#dnDia").value = ""; pinta();
+  };
+  $("#dnList").onclick = (e) => {
+    const x = e.target.closest("[data-quita]"); if (!x) return;
+    dias = dias.filter((d) => d !== x.dataset.quita); pinta();
+  };
+  $("#dnForm").onsubmit = async (e) => {
+    e.preventDefault();
+    await run(() => api("api/dias-sin-tx", { method: "PUT", json: { dias } }), LG("Días guardados", "Days saved"));
+    closeModal(); loadProg();
+  };
+  pinta();
 }
 /* Tarjeta de una programación (Programación y «Mis secciones» del colaborador) */
 function progCard(p, { live = null, today = "", next = false, acciones = "" } = {}) {

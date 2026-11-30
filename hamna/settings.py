@@ -88,7 +88,8 @@ DEFAULTS = {
     "tg_upcoming_mins": "15",     # uno o varios, separados por coma: «60, 15»
     "tg_on_section": False,
     "tg_on_backup": True,
-    "tg_on_anuncio": False,       # un anuncio se saltó o falló (anuncios._anotar)
+    "tg_on_anuncio": False,
+    "dias_sin_tx": "",            # días sin transmisión del nodo (AAAA-MM-DD, coma); solo eventos (engine.dias_nodo)       # un anuncio se saltó o falló (anuncios._anotar)
     "tg_on_health": True,
     "tg_on_collab": True,
     "tg_bot_on": True,
