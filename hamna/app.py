@@ -1310,7 +1310,7 @@ def evento(req, eid):
     ev["secciones"] = [_sec_out(s) for s in db.get_secciones_by_evento(eid)]
     ev["voces"] = turnos.voces(ev)
     with _turnos_lock:
-        pend = set(_turnos_cola)
+        pend = set(_turnos_cola) | ({_turnos_estado["actual"]} if _turnos_estado["actual"] else set())
     for s in ev["secciones"]:
         s["voz_propia"] = turnos.propia(s)
         s["generando"] = s["id"] in pend
@@ -1402,7 +1402,9 @@ def evento_edit(req, eid):
 def evento_del(req, eid):
     if engine.busy() and engine.st.get("evento_id") == eid:
         raise ValueError("No se puede borrar un evento que está al aire")
+    sids = [s["id"] for s in db.get_secciones_by_evento(eid)] if turnos.voces(db.get_evento(eid)) else []
     db.delete_evento(eid)
+    _rehacer_turnos(turnos.soltar(sids))       # las que tenían voz por turno de este evento
     return ok()
 
 
@@ -1443,7 +1445,9 @@ def evento_add_sec(req, eid):
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>", ("DELETE",))
 def evento_rm_sec(req, eid, sid):
     db.remove_seccion_from_evento(eid, sid)
-    return ok(voces_cambian=_rehacer_turnos(turnos.asignar(eid), eid))
+    cambian = turnos.asignar(eid)
+    cambian += [x for x in turnos.soltar([sid]) if x not in cambian]   # la que salió no se queda con su turno
+    return ok(voces_cambian=_rehacer_turnos(cambian, eid))
 
 
 @app.route("/api/eventos/<int:eid>/orden", ("PUT",))
@@ -1460,43 +1464,54 @@ def evento_voces(req, eid):
     lista = turnos.limpiar(req.json().get("voces"))
     db.set_voces_turno(eid, json.dumps(lista) if lista else "")
     log.info("%s puso %d voces por turno en el evento #%s", req.user["usuario"], len(lista), eid)
-    return ok(voces=lista, voces_cambian=_rehacer_turnos(turnos.asignar(eid, limpiar_si_vacio=True), eid))
+    cambian = turnos.asignar(eid, limpiar_si_vacio=True)
+    if not lista:   # las que estén también en otro evento con voces por turno toman la de ese
+        cambian += [x for x in turnos.soltar([s["id"] for s in db.get_secciones_by_evento(eid)]) if x not in cambian]
+    return ok(voces=lista, voces_cambian=_rehacer_turnos(cambian, eid))
 
 
-# Secciones que cambiaron de voz por turno: se vuelven a generar en segundo plano, una por una
+# Secciones que cambiaron de voz por turno: se vuelven a generar en segundo plano, una por una.
+# La sección sale de la cola antes de generarse: si vuelve a cambiar de voz mientras tanto, se encola otra
+# vez y se genera de nuevo con la voz buena. Al vaciarse la cola se preparan todos los eventos que se tocaron.
 _turnos_cola = []
 _turnos_lock = threading.Lock()
+_turnos_estado = {"activo": False, "actual": None, "eventos": set()}
 
 
 def _rehacer_turnos(ids, eid=None):
-    """Encola la voz de esas secciones; al terminar prepara el evento. Devuelve cuántas se encolaron."""
+    """Encola la voz de esas secciones (y el evento a preparar al final). Devuelve cuántas se encolaron."""
     ids = [int(x) for x in ids or []]
     if not ids:
         return 0
     with _turnos_lock:
-        trabajando = bool(_turnos_cola)
         for sid in ids:
             if sid not in _turnos_cola:
                 _turnos_cola.append(sid)
-    if not trabajando:
-        def work():
-            while True:
-                with _turnos_lock:
-                    if not _turnos_cola:
-                        break
-                    sid = _turnos_cola[0]
-                try:
-                    _generate_tts(sid)
-                except Exception as e:
-                    log.warning("No pude volver a generar la voz por turno de la sección #%s: %s", sid, e)
-                finally:
-                    with _turnos_lock:
-                        if _turnos_cola and _turnos_cola[0] == sid:
-                            _turnos_cola.pop(0)
-            if eid:
-                _prep_bg(eid)
-        threading.Thread(target=work, daemon=True, name="hamna-turnos").start()
+        if eid:
+            _turnos_estado["eventos"].add(int(eid))
+        arrancar = not _turnos_estado["activo"]
+        _turnos_estado["activo"] = True
+    if arrancar:
+        threading.Thread(target=_turnos_trabajo, daemon=True, name="hamna-turnos").start()
     return len(ids)
+
+
+def _turnos_trabajo():
+    while True:
+        with _turnos_lock:
+            if not _turnos_cola:
+                # se apaga dentro del candado: lo que llegue después arranca otro hilo
+                eventos, _turnos_estado["eventos"] = _turnos_estado["eventos"], set()
+                _turnos_estado.update(activo=False, actual=None)
+                break
+            sid = _turnos_cola.pop(0)
+            _turnos_estado["actual"] = sid
+        try:
+            _generate_tts(sid)
+        except Exception as e:
+            log.warning("No pude volver a generar la voz por turno de la sección #%s: %s", sid, e)
+    for e in sorted(eventos):
+        _prep_bg(e)
 
 
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>/contabilizable", ("PUT",))
