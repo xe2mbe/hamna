@@ -72,12 +72,15 @@ def _sintetizar(texto, cfg, dest, respaldo=True):
 
 
 def max_seg(cfg=None):
+    """Lo que puede durar la voz de un anuncio: la duración máxima (el TOT de un anuncio) menos el retardo del
+    PTT (ptt_on_delay) y el silencio del final (ptt_off_delay), que también salen al aire."""
     cfg = cfg if cfg is not None else settings.load()
     try:
         v = int(cfg.get("anuncio_max_seg") or MAX_SEG)
     except (TypeError, ValueError):
         v = MAX_SEG
-    return max(MAX_SEG_RANGO[0], min(MAX_SEG_RANGO[1], v))
+    v = max(MAX_SEG_RANGO[0], min(MAX_SEG_RANGO[1], v))
+    return max(10, int(v - _lead(cfg) - _tail(cfg)))
 
 
 def max_chars(cfg=None):
@@ -664,12 +667,21 @@ def _lead(cfg):
         return 0.0
 
 
+def _tail(cfg):
+    """Segundos de silencio después del audio, antes de soltar el PTT (ptt_off_delay): para que no se corte el final."""
+    try:
+        return max(0.0, min(5.0, float(cfg.get("ptt_off_delay", 0) or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def con_silencio(wav, cfg):
-    """El WAV con `ptt_on_delay` s de silencio al principio, como los tramos de un evento (engine.py, build_segment).
-    En un sistema enlazado cada nodo tarda en abrir; sin ese colchón, después de 2 o 3 brincos se pierde el principio
-    del anuncio. Devuelve (wav, duración, temporal); `temporal` es el archivo nuevo que hay que borrar, o None."""
-    lead = _lead(cfg)
-    if lead <= 0:
+    """El WAV con `ptt_on_delay` s de silencio al principio y `ptt_off_delay` al final, como los tramos de un evento
+    (engine.py, build_segment). En un sistema enlazado cada nodo tarda en abrir; sin ese colchón, después de 2 o 3
+    brincos se pierde el principio del anuncio, y al soltar el PTT se corta lo último que iba en camino.
+    Devuelve (wav, duración, temporal); `temporal` es el archivo nuevo que hay que borrar, o None."""
+    lead, tail = _lead(cfg), _tail(cfg)
+    if lead <= 0 and tail <= 0:
         return wav, audio.wav_duration(wav), None
     import wave
     out = paths.tmp_dir() / "an_lead_{}.wav".format(uuid.uuid4().hex[:8])
@@ -682,6 +694,7 @@ def con_silencio(wav, cfg):
         w.setframerate(fr)
         w.writeframes(b"\x00" * (sw * ch * int(fr * lead)))
         w.writeframes(datos)
+        w.writeframes(b"\x00" * (sw * ch * int(fr * tail)))
     return out, audio.wav_duration(out), out
 
 
@@ -954,7 +967,7 @@ class Emisor:
             return
         try:
             # el silencio del principio cuenta para el TOT: cada tramo cabe con todo y él
-            partes, aviso = tramos(texto, cfg, a.get("voz"), max(10, max_seg(cfg) - _lead(cfg)))
+            partes, aviso = tramos(texto, cfg, a.get("voz"), max_seg(cfg))
         except Exception as e:
             _anotar(a, "error", "No pude generar la voz: {}".format(e))
             return
@@ -1033,7 +1046,7 @@ class Emisor:
         Entre tramos espera a que el nodo suelte el PTT y el canal quede libre (así el TOT vuelve a empezar)."""
         try:
             # el silencio del principio (retardo del PTT) cuenta para el TOT: cada tramo cabe con todo y él
-            partes, aviso = tramos(it["texto"], cfg, it.get("voz"), max(10, max_seg(cfg) - _lead(cfg)))
+            partes, aviso = tramos(it["texto"], cfg, it.get("voz"), max_seg(cfg))
         except Exception as e:
             _anotar(a, "error", "No pude generar la voz: {}".format(e))
             return

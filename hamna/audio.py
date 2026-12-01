@@ -341,9 +341,9 @@ def mix_into(base, over, at_sample):
 
 
 def build_segment(body, start, end, out, lead=0.0, pre=(), post=(),
-                  alert=None, alert_before=0.0):
+                  alert=None, alert_before=0.0, tail=0.0):
     """Arma el archivo de un tramo al aire:
-        [silencio PTT] + [anuncio de regreso] + cuerpo[start:end] + [anuncio de pausa]
+        [silencio PTT] + [anuncio de regreso] + cuerpo[start:end] + [anuncio de pausa] + [silencio final]
     con la alerta mezclada *alert_before* segundos antes del final del cuerpo.
     Devuelve los tiempos (s) para mostrar el avance en la interfaz."""
     src = read_samples(body)
@@ -363,6 +363,8 @@ def build_segment(body, start, end, out, lead=0.0, pre=(), post=(),
         mix_into(a, al, max(body_start, at))
     for p in post:
         a.extend(read_samples(p))
+    if tail > 0:
+        a.extend(silence(tail))        # antes de soltar el PTT, para que no se corte el final
     write_samples(out, a)
     return {"total": len(a) / float(RATE), "body_offset": lead + pre_len, "body_len": body_len}
 

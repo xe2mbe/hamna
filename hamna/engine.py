@@ -284,7 +284,8 @@ class Engine:
         prep = audio.prepare(path, self._target(cfg))
         out = paths.tmp_dir() / "seg_{}.wav".format(uuid.uuid4().hex[:8])
         info = audio.build_segment(prep, 0, audio.duration(prep), out,
-                                   lead=float(cfg.get("ptt_on_delay", 0)))
+                                   lead=float(cfg.get("ptt_on_delay", 0)),
+                                   tail=max(0.0, min(5.0, float(cfg.get("ptt_off_delay", 0) or 0))))
         self._set(on_air=True, state="tx", evento=label, origen="prueba",
                   secciones=[{"nombre": label, "duracion": info["body_len"], "tipo": "Prueba"}],
                   cur_sec=0, started_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -476,6 +477,7 @@ class Engine:
         body = Path(sec["_prep"])
         dur = audio.duration(body)
         lead = float(cfg.get("ptt_on_delay", 0) or 0)
+        tail = max(0.0, min(5.0, float(cfg.get("ptt_off_delay", 0) or 0)))
         pause_on = bool(cfg.get("pause_enabled")) and float(cfg.get("pause_tx_time", 0)) > 10
         tx_time = float(cfg.get("pause_tx_time", 160))
         alert_before = float(cfg.get("pause_alert_before", 0) or 0)
@@ -501,7 +503,7 @@ class Engine:
                 pre=[pf["pause_resume_file"]] if resumed and "pause_resume_file" in pf else [],
                 post=[pf["pause_announcement_file"]] if not last and "pause_announcement_file" in pf else [],
                 alert=pf.get("pause_alert_file") if not last else None,
-                alert_before=alert_before)
+                alert_before=alert_before, tail=tail)
             try:
                 res = self._play(be, out, info, pos)
             finally:

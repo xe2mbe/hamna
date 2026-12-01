@@ -64,6 +64,7 @@ DEFAULTS = {
     "pause_announcement_file": "",
     "pause_resume_file": "",
     "ptt_on_delay": 0.5,
+    "ptt_off_delay": 0.5,         # s de silencio al final de cada audio, antes de soltar el PTT
     "retroceso_enabled": False,
     "retroceso_secs": 5,
     "section_gap": 3,

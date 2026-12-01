@@ -438,6 +438,7 @@
             <legend>Tiempos y pausas</legend>
             <div class="grid2">
               <label>Retardo PTT (s)<input name="ptt_on_delay" type="number" step="0.1" min="0" max="10"><small>Silencio al inicio de cada audio, para que el transmisor y los repetidores enganchen.</small></label>
+              <label>Silencio al final (s)<input name="ptt_off_delay" type="number" step="0.1" min="0" max="5"><small>Después de cada audio, antes de soltar el PTT, para que no se corte lo último. Vale para las secciones de un evento y para los anuncios.</small></label>
               <label>Intervalo entre secciones (s)<input name="section_gap" type="number" step="0.5" min="0" max="600"><small>Tiempo con el PTT suelto entre una sección y la siguiente.</small></label>
             </div>
             <label class="check"><input type="checkbox" name="pause_enabled"> Pausa automática (respetar el temporizador de los repetidores)</label>

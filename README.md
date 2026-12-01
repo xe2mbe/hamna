@@ -242,6 +242,8 @@ A net at "9 pm Chicago time" is 9 pm here in winter and 8 pm in summer. Instead 
 | ASL3 / HamVOIP | `asterisk -rx "rpt localplay\|playback <node> <file>"`; app_rpt keys and unkeys the PTT. Stop/Pause/Next cut it with `rpt cmd <node> cop 24 0`. | `asterisk` on ASL3, `root` on HamVOIP |
 | IRLP | `$BIN/key` → `aplay` → `$BIN/unkey`, with the environment from `/home/irlp/custom/environment`. In **Radio + network** mode (default) the same audio also goes to the connected reflector or node. | `repeater` |
 
+**Silence at the start and at the end** (Settings → Timing and pauses): every audio that goes on the air, each part of a section and each announcement, starts with **PTT delay** (`ptt_on_delay`, 0.5 s) of silence, so the transmitter and the repeaters key up without eating the beginning, and ends with **Silence at the end** (`ptt_off_delay`, 0.5 s), so the end isn't cut when PTT is released. The silence goes inside the file because app_rpt keys the transmitter when playback starts. For announcements both count toward the maximum length: with 60 s, the voice can last 59 s.
+
 **ASL playback mode** (Settings → Node):
 
 - `localplay`: only this node's transmitter.
@@ -783,6 +785,8 @@ Una net «a las 9 pm de Chicago» es a las 9 pm aquí en invierno y a las 8 pm e
 |---|---|---|
 | ASL3 / HamVOIP | `asterisk -rx "rpt localplay\|playback <nodo> <archivo>"`; app_rpt activa y suelta el PTT. Detener/Pausa/Siguiente cortan con `rpt cmd <nodo> cop 24 0`. | `asterisk` en ASL3, `root` en HamVOIP |
 | IRLP | `$BIN/key` → `aplay` → `$BIN/unkey`, con el entorno de `/home/irlp/custom/environment`. En modo **Radio + red** (predeterminado) el mismo audio va además al reflector o nodo conectado. | `repeater` |
+
+**Silencio al inicio y al final** (Ajustes → Tiempos y pausas): cada audio que sale al aire, cada tramo de una sección y cada anuncio, empieza con el **Retardo PTT** (`ptt_on_delay`, 0.5 s) de silencio, para que el transmisor y los repetidores enganchen sin comerse el principio, y termina con el **Silencio al final** (`ptt_off_delay`, 0.5 s), para que no se corte lo último al soltar el PTT. El silencio va dentro del archivo porque app_rpt activa el transmisor al empezar a reproducir. En los anuncios los dos cuentan para la duración máxima: con 60 s, la voz puede durar 59 s.
 
 **Modo de reproducción en ASL** (Ajustes → Nodo):
 

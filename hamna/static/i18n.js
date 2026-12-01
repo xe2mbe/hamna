@@ -313,6 +313,9 @@
     "Más alto = más parejo; más bajo = más expresivo.": "Higher = steadier; lower = more expressive.",
     "•••••• (guardada; escribe para cambiarla)": "•••••• (saved; type to change it)",
     // Pausas y audio
+    "Silencio al final (s)": "Silence at the end (s)",
+    "Después de cada audio, antes de soltar el PTT, para que no se corte lo último. Vale para las secciones de un evento y para los anuncios.":
+      "After each audio, before releasing PTT, so the end isn't cut. It applies to an event's sections and to announcements.",
     "Retardo PTT (s)": "PTT delay (s)", "Silencio al inicio de cada audio, para que el transmisor y los repetidores enganchen.":
       "Silence at the start of each audio so the transmitter and repeaters can key up.",
     "Intervalo entre secciones (s)": "Gap between sections (s)", "Tiempo con el PTT suelto entre una sección y la siguiente.":
