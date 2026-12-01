@@ -41,6 +41,7 @@ import os
 import re
 import threading
 import time
+import urllib.parse
 
 from . import paths, settings, textourl
 
@@ -52,6 +53,19 @@ TEXTO_MAX = 2000
 ID_MAX = 120
 TIPOS_MAX = 20                      # tipos distintos que se recuerdan (los de la lista; más ya sería un error del servidor)
 _TIPO_RX = re.compile(r"^[a-z0-9_-]{1,30}$")
+
+
+def url_visible(url, rol):
+    """La dirección de la fuente para la página: completa solo para un administrador. A los demás, solo el
+    servidor: la ruta o los parámetros pueden llevar una clave (?key=…)."""
+    url = str(url or "")
+    if not url or rol == "admin":
+        return url
+    try:
+        p = urllib.parse.urlsplit(url)
+        return "https://" + p.hostname + (":{}".format(p.port) if p.port else "")
+    except (ValueError, TypeError):         # mal escrita: no se muestra nada de ella
+        return "https://…"
 
 
 def tipo_limpio(v):
@@ -111,11 +125,14 @@ def _anotar_tipos(buenos, cfg, cat=None):
     nuevos = [t for t in dict.fromkeys(list(cat) + [a["tipo"] for a in buenos if a["tipo"]]) if t not in conocidos]
     upd = {}
     if nuevos and len(conocidos) < TIPOS_MAX:
-        upd["avisos_tipos"] = ",".join((conocidos + nuevos)[:TIPOS_MAX])
+        conocidos = (conocidos + nuevos)[:TIPOS_MAX]
+        upd["avisos_tipos"] = ",".join(conocidos)
         log.info("Fuente de avisos: tipos nuevos %s", ", ".join(nuevos))
-    nombres = nombres_tipo(cfg)
-    if cat and any(nombres.get(t) != n for t, n in cat.items()):
-        upd["avisos_tipos_nombres"] = json.dumps(dict(nombres, **cat), ensure_ascii=False, sort_keys=True)
+    antes = nombres_tipo(cfg)
+    nombres = dict(antes, **cat)
+    nombres = {t: nombres[t] for t in conocidos if t in nombres}      # solo los de los tipos guardados (mismo tope)
+    if nombres != antes:
+        upd["avisos_tipos_nombres"] = json.dumps(nombres, ensure_ascii=False, sort_keys=True)
     if upd:
         settings.save(upd)
 

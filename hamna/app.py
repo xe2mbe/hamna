@@ -2200,7 +2200,8 @@ def fuente_avisos(req):
     from . import avisos
     cfg = settings.load()
     eng = cfg.get("tts_engine") or "azure"
-    return jsonr({"on": bool(cfg.get("avisos_on")), "url": cfg.get("avisos_url") or "",
+    return jsonr({"on": bool(cfg.get("avisos_on")),
+                  "url": avisos.url_visible(cfg.get("avisos_url"), req.user.get("rol")),
                   "cada_min": cfg.get("avisos_cada_min"), "destino": cfg.get("avisos_destino") or "red",
                   "enlace": _enlace_o_nada(cfg.get("avisos_enlace")),
                   "sin_rf": bool(cfg.get("sin_rf")), "voz_avisos": anuncios.voz_limpia(cfg.get("avisos_voz") or ""),
@@ -2270,7 +2271,10 @@ def fuente_avisos_probar(req):
 
 @app.route("/api/ajustes")
 def ajustes(req):
-    return jsonr(settings.public())
+    from . import avisos
+    out = settings.public()
+    out["avisos_url"] = avisos.url_visible(out.get("avisos_url"), req.user.get("rol"))
+    return jsonr(out)
 
 
 @app.route("/api/ajustes", ("PUT",), rol="admin")
