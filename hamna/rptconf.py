@@ -270,10 +270,10 @@ def aplicar(cfg, usuario):
             from . import anuncios
             from .engine import engine
             fin = time.time() + 3 * 3600
-            while (engine.busy() or anuncios.emisor.al_aire()) and time.time() < fin:
+            while (engine.busy() or anuncios.emisor.ocupado()) and time.time() < fin:
                 _aplicar.update(mensaje="Esperando a que termine lo que está al aire…")
                 time.sleep(2)
-            if engine.busy() or anuncios.emisor.al_aire():
+            if engine.busy() or anuncios.emisor.ocupado():
                 raise RuntimeError("Lleva más de 3 h algo al aire: no reinicié Asterisk")
             _aplicar.update(mensaje="Reiniciando Asterisk…")
             seguro = os.path.exists(SEGURO) and _seguro_vale(_asterisk_arranque())     # antes de reiniciarlo

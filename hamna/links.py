@@ -18,9 +18,11 @@ import logging
 import os
 import re
 import subprocess
+import threading
+import time
 from pathlib import Path
 
-from . import backends
+from . import backends, paths
 
 log = logging.getLogger("hamna.links")
 
@@ -101,8 +103,12 @@ def _asl(a, node, origen="Programación"):
     # Por eso: ilink 1 y, si el nodo sigue enlazado a los pocos segundos, ilink 11.
     from . import historial
     if a["accion"] == "conectar":
-        historial.intento(node, a["destino"], origen)
-        return _asl_rx(node, "rpt cmd {} ilink {} {}".format(node, ASL_MODES[a["modo"] or "transceptor"], a["destino"]))
+        with _temp_lock:         # si el anuncio en curso está desconectando ese nodo, espera y conecta después
+            _pedido("asl", node, a["destino"])
+            historial.intento(node, a["destino"], origen)
+            return _asl_rx(node, "rpt cmd {} ilink {} {}".format(node, ASL_MODES[a["modo"] or "transceptor"],
+                                                                 a["destino"]))
+    _pedido("asl", node, a["destino"] if a["accion"] == "desconectar" else None)
     historial.cierre(node, a["destino"] if a["accion"] == "desconectar" else None, origen)
     if a["accion"] == "desconectar":
         cmd = _asl_rx(node, "rpt cmd {} ilink 1 {}".format(node, a["destino"]))
@@ -188,7 +194,9 @@ def irlp_helper(*args):
 
 def _irlp(a):
     arg = a["destino"] if a["accion"] == "conectar" else "end"
-    irlp_helper(arg)
+    with _temp_lock:
+        _pedido("irlp", "")
+        irlp_helper(arg)
     return "decode {}".format(arg) if arg != "end" else "end"
 
 
@@ -229,30 +237,221 @@ def enlace_texto(e):
     return t
 
 
-def _ya(e, cfg):
-    """(ya está enlazado a ese destino, nota). En IRLP, enlazado a otro también cuenta: no se puede conectar."""
-    if e["sistema"] == "asl":
-        node = cfg.get("node") or backends.detect_asl_node()
-        return e["destino"] in _asl_enlaces(node), ""
+# El enlace temporal que hay que deshacer (uno a la vez: solo lo usa el hilo del emisor). También se guarda en
+# enlace_temporal.json, por si HAMNA se reinicia a medio anuncio. Si un evento o alguien (página, bot, hub) pide
+# conectar o desconectar ese mismo destino, deja de ser del anuncio y ya no se toca. El candado ordena las dos
+# cosas: una conexión que llega mientras se desconecta espera y se hace después. Lo que se pide por DTMF no pasa
+# por HAMNA: si el enlace ya estaba hecho, Asterisk no cambia nada y aquí no se puede saber.
+_temp_lock = threading.RLock()
+_temp = {"dato": None, "leido": False, "propio": False}
+SOLTAR_INTENTOS = 3
+SOLTAR_PAUSA = 3.0            # s entre intentos de desconectar
+RECUPERAR_MAX = 15 * 60       # s: después de un reinicio, uno más viejo ya no se desconecta solo
+
+
+def _temp_archivo():
+    return paths.data_dir() / "enlace_temporal.json"
+
+
+def _arranque():
+    """Identifica el arranque del equipo: si cambió, los enlaces de antes ya no son los mismos."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _temp_ver():
+    with _temp_lock:
+        if not _temp["leido"]:
+            _temp["leido"] = True
+            try:
+                with open(str(_temp_archivo()), encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict) and d.get("sistema") in ("asl", "irlp") and d.get("destino"):
+                    _temp["dato"] = dict(d, previo=True, t=float(d.get("t") or 0))
+            except (OSError, ValueError, TypeError):
+                pass
+        return _temp["dato"]
+
+
+def _temp_poner(d):
+    with _temp_lock:
+        _temp.update(dato=d, leido=True)
+        try:
+            if d is None:
+                paths.rm(_temp_archivo())
+            else:
+                tmp = str(_temp_archivo()) + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump({k: d[k] for k in ("sistema", "node", "destino", "t", "arranque")}, f)
+                os.replace(tmp, str(_temp_archivo()))
+        except OSError as ex:
+            log.warning("No pude guardar el enlace temporal: %s", ex)
+
+
+def hay_temporal():
+    """¿Hay un enlace temporal por deshacer? Sin candado: lo pregunta el evento que espera."""
+    return bool(_temp["dato"])
+
+
+def _pedido(sistema, node, destino=None):
+    """Alguien pidió conectar o desconectar (destino None = todo): si es el enlace temporal, deja de ser del anuncio."""
+    with _temp_lock:
+        d = _temp_ver()
+        if not d or _temp["propio"] or d["sistema"] != sistema:
+            return
+        if sistema == "asl" and (d["node"] != str(node) or (destino and d["destino"] != str(destino))):
+            return
+        log.info("El enlace temporal con %s %s ya no es del anuncio: lo pidió alguien más", sistema.upper(), d["destino"])
+        _temp_poner(None)
+
+
+def _asl_filas(node):
+    """{nodo: {dir, seg, estado}} de los enlaces directos. Lanza RuntimeError si no se pudo leer: «rpt lstats» de un
+    nodo que no existe sale vacío y sin error, así que sin su encabezado no se sabe nada (no es «sin enlaces»)."""
+    out = _asl_rx(node, "rpt lstats {}".format(node), salida=True)
+    if not re.search(r"^\s*NODE\s+PEER\b", out, re.M):
+        raise RuntimeError("No pude leer los enlaces del nodo {}".format(node))
     from . import sessions
-    activo = str(sessions.irlp_status(cfg).get("activo") or "")
+    filas = {}
+    for m in re.finditer(r"^\s*(\d{3,7})\s+\S+\s+\d+\s+(IN|OUT)\s+(\S+)(?:\s+(\S+))?", out, re.M):
+        filas[m.group(1)] = {"dir": m.group(2), "seg": sessions._secs(m.group(3)), "estado": (m.group(4) or "").upper()}
+    return filas
+
+
+def _irlp_activo(cfg):
+    """El nodo o reflector al que está conectado IRLP ("" = ninguno). Lanza RuntimeError si no se puede saber."""
+    from . import sessions
+    local = sessions._irlp_local(cfg.get("irlp_env") or "/home/irlp/custom/environment")
+    if not os.path.isdir(local):
+        raise RuntimeError("No pude leer el estado de IRLP")
+    try:
+        with open(os.path.join(local, "active"), encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except FileNotFoundError:               # sin el archivo: no está conectado
+        return ""
+    except OSError as ex:
+        raise RuntimeError("No pude leer el estado de IRLP: {}".format(ex))
+
+
+def _ya(e, cfg):
+    """(ya está enlazado a ese destino, nota). En IRLP, enlazado a otro también cuenta: no se puede conectar.
+    Lanza RuntimeError si no se puede saber: entonces no se conecta, para no cortar después un enlace ajeno."""
+    if e["sistema"] == "asl":
+        return e["destino"] in _asl_filas(_nodo(cfg)), ""
+    activo = _irlp_activo(cfg)
     if activo and activo != e["destino"]:
         return True, "IRLP ya estaba conectado a {}: no conecté a {}".format(activo, e["destino"])
     return bool(activo), ""
 
 
+def _nodo(cfg):
+    return str(cfg.get("node") or backends.detect_asl_node() or "")
+
+
+def establecido(e, cfg):
+    """¿Quedó hecho el enlace? None si no se puede saber."""
+    try:
+        if e["sistema"] == "asl":
+            f = _asl_filas(_nodo(cfg)).get(e["destino"])
+            return bool(f) and f["estado"] in ("", "ESTABLISHED")
+        return _irlp_activo(cfg) == e["destino"]
+    except Exception as ex:
+        log.debug("No pude comprobar el enlace: %s", ex)
+        return None
+
+
 def conectar_temporal(e, cfg, origen):
-    """Conecta si hace falta. Devuelve (conectó, nota). Lanza RuntimeError si el nodo no aceptó."""
-    ya, nota = _ya(e, cfg)
-    if ya:
-        return False, nota or "ya estaba conectado a {}".format(enlace_texto(e))
-    run({"sistema": e["sistema"], "accion": "conectar", "destino": e["destino"], "modo": e["modo"]}, cfg, origen)
+    """Conecta si hace falta. Devuelve (conectó, nota). Lanza una excepción si no se pudo.
+    Si hay que deshacerlo, queda anotado desde antes de conectar (soltar_temporal)."""
+    with _temp_lock:
+        ya, nota = _ya(e, cfg)
+        if ya:
+            return False, nota or "ya estaba conectado a {}".format(enlace_texto(e))
+        if e.get("desconectar", True):
+            _temp_poner({"sistema": e["sistema"], "node": _nodo(cfg) if e["sistema"] == "asl" else "",
+                         "destino": e["destino"], "t": time.time(), "mono": time.monotonic(), "arranque": _arranque()})
+        _temp["propio"] = True
+        try:
+            run({"sistema": e["sistema"], "accion": "conectar", "destino": e["destino"], "modo": e["modo"]}, cfg, origen)
+        except RuntimeError:
+            if e["sistema"] == "asl":        # Asterisk lo rechazó: no hay nada que deshacer
+                _temp_poner(None)
+            raise                            # si solo tardó en contestar, pudo conectar: se revisa al soltar
+        finally:
+            _temp["propio"] = False
     return True, "conectó a {}".format(enlace_texto(e))
 
 
-def soltar_temporal(e, cfg, origen):
-    """Deshace lo que hizo conectar_temporal (sólo ese enlace)."""
-    if not e.get("desconectar", True):
+def _nuestro(d, cfg):
+    """(sigue puesto, es el que hizo el anuncio). Lanza RuntimeError si no se puede saber."""
+    if d["sistema"] == "irlp":
+        activo = _irlp_activo(cfg)
+        return bool(activo), activo == d["destino"]
+    f = _asl_filas(d["node"]).get(d["destino"])
+    if not f:
+        return False, False
+    if f["dir"] != "OUT":                    # el otro nodo se conectó a este
+        return True, False
+    if "mono" in d:                          # más viejo que el anuncio: ya estaba
+        return True, f["seg"] <= time.monotonic() - d["mono"] + 10
+    return True, abs(time.time() - f["seg"] - d["t"]) <= 60      # después de reiniciar HAMNA: debe ser de ese momento
+
+
+def soltar_temporal(cfg, origen):
+    """Deshace lo que hizo conectar_temporal, solo si sigue siendo ese enlace. Devuelve qué hizo ("" = nada).
+    Lanza RuntimeError si después de varios intentos no se pudo o no se pudo saber."""
+    error = None
+    for i in range(SOLTAR_INTENTOS):
+        if i:
+            time.sleep(SOLTAR_PAUSA)         # sin el candado: otra conexión puede entrar
+        with _temp_lock:
+            d = _temp_ver()
+            if not d:
+                return ""
+            que = "{} {}".format(d["sistema"].upper(), d["destino"])
+            try:
+                puesto, nuestro = _nuestro(d, cfg)
+                if not nuestro:
+                    _temp_poner(None)
+                    return "no desconecté {}: ese enlace no lo hizo el anuncio".format(que) if puesto else ""
+                a = validate({"sistema": d["sistema"], "destino": d["destino"],
+                              "accion": "desconectar" if d["sistema"] == "asl" else "desconectar_todo"})
+                _temp["propio"] = True
+                try:
+                    if d["sistema"] == "asl":
+                        _asl(a, d["node"], origen)
+                    else:
+                        _irlp(a)             # IRLP solo tiene un enlace, y ya se vio que es este
+                finally:
+                    _temp["propio"] = False
+                if _nuestro(d, cfg)[1]:
+                    raise RuntimeError("sigue conectado")
+                _temp_poner(None)
+                return "desconectó {}".format(que)
+            except Exception as ex:
+                error = ex
+                log.warning("Desconectar %s, intento %d: %s", que, i + 1, ex)
+    with _temp_lock:
+        d = _temp_ver()
+        if not d:                            # en el último intento alguien lo pidió
+            return ""
+        _temp_poner(None)
+    raise RuntimeError("{} {}: {}".format(d["sistema"].upper(), d["destino"], error))
+
+
+def recuperar_temporal(cfg, origen):
+    """Al arrancar: si HAMNA se reinició a medio anuncio, deshace el enlace que quedó. Solo si fue hace poco, el equipo
+    no se reinició y es el mismo enlace. Devuelve qué hizo; lanza RuntimeError si quedó puesto o no se pudo saber."""
+    d = _temp_ver()
+    if not d or not d.get("previo"):
         return ""
-    accion = "desconectar" if e["sistema"] == "asl" else "desconectar_todo"   # IRLP solo tiene un enlace
-    return run({"sistema": e["sistema"], "accion": accion, "destino": e["destino"]}, cfg, origen)
+    if d.get("arranque") != _arranque():
+        _temp_poner(None)
+        return ""
+    if not 0 <= time.time() - d["t"] <= RECUPERAR_MAX:
+        _temp_poner(None)
+        raise RuntimeError("{} {}: pasó mucho tiempo, no lo toqué".format(d["sistema"].upper(), d["destino"]))
+    return soltar_temporal(cfg, origen)
