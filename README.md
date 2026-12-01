@@ -288,6 +288,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 
 **Turning IRLPvCON off** (**Settings → System → IRLPvCON**, administrator, IRLP only): one button turns the old console off or back on. HAMNA replaces its `.htaccess` (in `/var/www/html/irlpvcon/` and `/usr/lib/cgi-bin/irlpvcon/`) with `Require all denied` and keeps the original as `.htaccess.hamna-antes`; turning it on restores it exactly. It doesn't need root or an Apache restart.
 
+**Settings → Connection alerts**: when a node connects or disconnects, HAMNA can say it by voice on this node's radio (local only, waiting for a clear channel; not on a node *without its own radio*) and send it by Telegram. Each event has its own checkbox and phrase: ↘ *another node connected to mine*, ↗ *my node connected to another* and 🔌 *a node disconnected*. Phrases take `{indicativo}`, `{ubicacion}`, `{descripcion}`, `{nodo}`, `{mi_nodo}` and `{duracion}` (from the AllStar node list, `astdb.txt`); what isn't known is dropped without stray commas, and the voice says node numbers digit by digit. **▶** plays a phrase before saving. It hangs off the connection history (every 3 s), so it doesn't touch rpt.conf, it sees connections that don't go through HAMNA and it can live next to ASLSCAN's. The same node with the same event isn't repeated within 60 s. **The ASL announcement** («node 2000 connected to node…») can be turned off from there: it sets `telemdefault = 0` in your node's section (a copy of rpt.conf is saved first) and puts back what was there when turned on again. It works after restarting Asterisk: a banner on every tab says when rpt.conf has changes Asterisk hasn't loaded (also if it was edited by hand) and **Apply now** restarts it once nothing is on the air, checking the node comes back (if not, the previous rpt.conf is restored).
+
 **Automatic connections for an event** (Events → detail → bottom): connect or disconnect links before starting and when finished.
 
 | System | Connect | Disconnect |
@@ -296,6 +298,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 | IRLP | `$SCRIPT/decode <node or reflector>` | `$SCRIPT/end` |
 
 "N min before" only runs early when the event is scheduled; if you start it by hand, it runs at the start. The "when finished" ones also run if you stop the event.
+
+**Own connections for a schedule** (Programación → 🔗 on the card): a schedule can use **the event's** connections (as always) or **its own**, with the same form. That way the same bulletin can link to one hub on Mondays and to another on Thursdays without duplicating the event. *Copy the event's* starts from them. Own connections only apply when that schedule starts the event; started by hand, the event uses its own.
 
 ### Live listening
 
@@ -534,6 +538,8 @@ What's pushed to `main` without a tag isn't offered to the nodes. Converting aud
 | `tz.py` | Time zones |
 | `sessions.py` | Dashboard tab (`rpt xnode`; IRLP with status.irlp.net) |
 | `links.py` | Automatic connections |
+| `conexaviso.py` | Connection alerts (voice, Telegram, the ASL announcement) |
+| `rptconf.py` | rpt.conf changes, changes not applied yet, restart Asterisk |
 | `share.py` / `sync.py` | Sharing and syncing events between nodes |
 | `numeracion.py` | Automatic broadcast numbering |
 | `export.py` | Exporting sections to a file |
@@ -832,6 +838,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 
 **Apagar IRLPvCON** (**Ajustes → Sistema → IRLPvCON**, administrador, solo en IRLP): un botón apaga la consola vieja o la vuelve a encender. HAMNA cambia su `.htaccess` (en `/var/www/html/irlpvcon/` y `/usr/lib/cgi-bin/irlpvcon/`) por `Require all denied` y guarda el original como `.htaccess.hamna-antes`; al encender lo restaura exacto. No necesita root ni reiniciar Apache.
 
+**Ajustes → Avisos de conexión**: cuando un nodo se conecta o se desconecta, HAMNA puede decirlo con voz en el radio de este nodo (solo local, esperando canal libre; no en un nodo *sin radio propio*) y mandarlo por Telegram. Cada evento tiene su casilla y su frase: ↘ *otro nodo se conectó al mío*, ↗ *mi nodo se conectó a otro* y 🔌 *se desconectó un nodo*. Las frases llevan `{indicativo}`, `{ubicacion}`, `{descripcion}`, `{nodo}`, `{mi_nodo}` y `{duracion}` (de la lista de nodos de AllStar, `astdb.txt`); lo que no se sabe se quita sin dejar comas sueltas y la voz dice los números de nodo dígito por dígito. **▶** hace oír la frase antes de guardar. Se cuelga del historial de conexiones (cada 3 s): no toca rpt.conf, ve las conexiones que no pasan por HAMNA y convive con los avisos de ASLSCAN. El mismo nodo con el mismo evento no se repite antes de 60 s. **El anuncio de ASL** («node 2000 connected to node…») se puede apagar desde ahí: pone `telemdefault = 0` en la sección de tu nodo (antes guarda una copia de rpt.conf) y al encenderlo regresa lo que había. Funciona al reiniciar Asterisk: una franja en todas las pestañas avisa cuando rpt.conf tiene cambios que Asterisk no ha cargado (también si se editó a mano) y **Aplicar ahora** lo reinicia cuando no hay nada al aire, revisando que el nodo vuelva (si no, regresa el rpt.conf anterior).
+
 **Conexiones automáticas de un evento** (Eventos → detalle → abajo): conectar o desconectar enlaces antes de empezar y al terminar.
 
 | Sistema | Conectar | Desconectar |
@@ -840,6 +848,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 | IRLP | `$SCRIPT/decode <nodo o reflector>` | `$SCRIPT/end` |
 
 "N min antes" se adelanta solo cuando el evento está programado; si lo lanzas a mano, se hace al iniciar. Las de "al terminar" corren también si detienes el evento.
+
+**Conexiones propias de una programación** (Programación → 🔗 en la tarjeta): una programación puede usar las conexiones **del evento** (como siempre) o **propias**, con el mismo formulario. Así el mismo boletín se enlaza los lunes a un hub y los jueves a otro sin duplicar el evento. *Copiar las del evento* parte de ellas. Las propias solo valen cuando esa programación lanza el evento; a mano, el evento usa las suyas.
 
 ### Escuchar en vivo
 
@@ -1077,6 +1087,8 @@ Lo que se sube a `main` sin etiqueta no se ofrece a los nodos. Para convertir au
 | `tz.py` | Zonas horarias |
 | `sessions.py` | Pestaña Dashboard (`rpt xnode`; IRLP con status.irlp.net) |
 | `links.py` | Conexiones automáticas |
+| `conexaviso.py` | Avisos de conexión (voz, Telegram, el anuncio de ASL) |
+| `rptconf.py` | Cambios a rpt.conf, cambios sin aplicar, reiniciar Asterisk |
 | `share.py` / `sync.py` | Compartir y sincronizar eventos entre nodos |
 | `numeracion.py` | Numeración automática de emisiones |
 | `export.py` | Exportar secciones a un archivo |

@@ -105,6 +105,17 @@ def init_db():
                 momento    TEXT NOT NULL DEFAULT 'antes',
                 minutos    REAL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS programacion_conexiones (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                programacion_id  INTEGER NOT NULL REFERENCES programacion(id) ON DELETE CASCADE,
+                orden            INTEGER DEFAULT 0,
+                sistema          TEXT NOT NULL,
+                accion           TEXT NOT NULL,
+                destino          TEXT DEFAULT '',
+                modo             TEXT DEFAULT '',
+                momento          TEXT NOT NULL DEFAULT 'antes',
+                minutos          REAL DEFAULT 0
+            );
             CREATE TABLE IF NOT EXISTS historial (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 evento_id  INTEGER,
@@ -124,6 +135,9 @@ def init_db():
             c.execute("ALTER TABLE programacion ADD COLUMN sin_dias TEXT DEFAULT ''")
         if "hasta" not in cols:
             c.execute("ALTER TABLE programacion ADD COLUMN hasta TEXT DEFAULT ''")
+        # 1 = usa sus propias conexiones automáticas (programacion_conexiones) en lugar de las del evento
+        if "conex_propias" not in cols:
+            c.execute("ALTER TABLE programacion ADD COLUMN conex_propias INTEGER DEFAULT 0")
         # Versión anterior del audio de cada sección (audios/anteriores/)
         cols = [r[1] for r in c.execute("PRAGMA table_info(secciones)")]
         if "anterior_archivo" not in cols:
@@ -331,7 +345,7 @@ def get_programacion(solo_activos=False):
     where = "WHERE p.activo = 1" if solo_activos else ""
     return rows("""
         SELECT p.id, p.evento_id, p.fecha, p.hora, p.recurrencia, p.activo, p.zona, p.sin_dias, p.hasta,
-               e.nombre AS evento_nombre, et.nombre AS evento_tipo
+               p.conex_propias, e.nombre AS evento_nombre, et.nombre AS evento_tipo
         FROM programacion p
         JOIN eventos e ON e.id = p.evento_id
         LEFT JOIN eventos_type et ON et.id = e.tipo_evento_id
@@ -369,6 +383,37 @@ def set_conexiones(eid, items):
                       " modo, momento, minutos) VALUES (?,?,?,?,?,?,?,?)",
                       (eid, i, a["sistema"], a["accion"], a["destino"], a["modo"],
                        a["momento"], a["minutos"]))
+
+
+def get_prog_conexiones(pid):
+    """Las conexiones propias de una programación. Su id va como «p<id>» para no confundirse con las del evento
+    (el programador recuerda por id qué acciones «N min antes» ya hizo)."""
+    out = rows("SELECT id, sistema, accion, destino, modo, momento, minutos"
+               " FROM programacion_conexiones WHERE programacion_id=? ORDER BY orden, id", (pid,))
+    for a in out:
+        a["id"] = "p{}".format(a["id"])
+    return out
+
+
+def set_prog_conexiones(pid, propias, items):
+    """Elige entre las del evento (propias=False) y las suyas; reemplaza la lista (ya validada)."""
+    with conn() as c:
+        c.execute("UPDATE programacion SET conex_propias=? WHERE id=?", (int(bool(propias)), pid))
+        c.execute("DELETE FROM programacion_conexiones WHERE programacion_id=?", (pid,))
+        for i, a in enumerate(items):
+            c.execute("INSERT INTO programacion_conexiones (programacion_id, orden, sistema, accion, destino,"
+                      " modo, momento, minutos) VALUES (?,?,?,?,?,?,?,?)",
+                      (pid, i, a["sistema"], a["accion"], a["destino"], a["modo"], a["momento"], a["minutos"]))
+
+
+def conexiones_de(evento_id, programacion=None):
+    """Las conexiones automáticas que valen: las propias de esa programación si las tiene; si no (o si el evento
+    se lanzó a mano), las del evento."""
+    if programacion is not None and not isinstance(programacion, dict):
+        programacion = row("SELECT id, conex_propias FROM programacion WHERE id=?", (programacion,))
+    if programacion and programacion.get("conex_propias"):
+        return get_prog_conexiones(programacion["id"])
+    return get_conexiones(evento_id)
 
 
 # ── Historial ─────────────────────────────────────────────────────────────────
