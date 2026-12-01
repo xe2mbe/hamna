@@ -563,8 +563,8 @@ async function renderDiasNodo() {
 function diasNodoForm(inicial) {
   let dias = inicial.slice();
   openModal(LG("Días sin transmisión del nodo", "Node days off"), `<form id="dnForm">
-    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Los anuncios y la fuente de avisos sí salen.",
-      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements and the alerts source still go out.")}</p>
+    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Los anuncios y la fuente de avisos sí salen. Agrégalos antes de que pasen: un día que ya pasó cambia la numeración de lo que salió ese día.",
+      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements and the alerts source still go out. Add them before they come: a past day changes the numbering of what went out that day.")}</p>
     <div class="row gap"><input type="date" id="dnDia"><button type="button" class="btn sm" id="dnAdd">＋ ${LG("Agregar", "Add")}</button></div>
     <div class="row gap wrap" id="dnList" style="margin-top:10px"></div>
     <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cancelar", "Cancel")}</button><button class="btn primary">${LG("Guardar", "Save")}</button></div></form>`);
