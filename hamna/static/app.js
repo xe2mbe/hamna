@@ -853,6 +853,7 @@ async function loadEvento(id) {
       <div class="row gap wrap">
         <button class="btn primary" id="evTx">📡 Transmitir ahora</button>
         <button class="btn ro" id="evExport" ${secs.length ? "" : "disabled"}>⬇ Exportar</button>
+        <button class="btn" id="evSerie" ${secs.length ? "" : "disabled"} title="${LG("El evento con sus secciones, para importarlo en otro nodo", "The event with its sections, to import it on another node")}">📦 ${LG("Serie", "Series")}</button>
         <button class="btn ok-soft" id="evEdit">Editar</button>
         <button class="btn danger-soft" id="evDel">Borrar</button>
       </div>
@@ -883,6 +884,7 @@ async function loadEvento(id) {
   renderShare(ev);
   $("#evTx").onclick = () => txStart(ev.id, ev.nombre);
   $("#evExport").onclick = () => exportForm(ev);
+  $("#evSerie").onclick = () => serieExportar(ev);
   $("#evEdit").onclick = () => eventoForm(ev);
   $("#evDel").onclick = async () => {
     if (!(await confirmBox(`¿Borrar el evento «${ev.nombre}» y su programación? Las secciones se conservan en la biblioteca.`, "Borrar"))) return;
@@ -1052,6 +1054,97 @@ async function exportForm(ev) {
       $("#exMsg").innerHTML = `✅ Listo: ${fmt(j.duracion)} · ${(j.tamano / 1048576).toFixed(1)} MB${esc(omit)} · <a href="${url}" download="${esc(j.nombre)}" translate="no">${esc(j.nombre)}</a>`;
       const a = document.createElement("a"); a.href = url; a.download = j.nombre;
       document.body.appendChild(a); a.click(); a.remove();
+    };
+    poll();
+  };
+}
+
+/* ── Series: exportar un evento completo e importarlo en otro nodo (issue #5) ── */
+function serieExportar(ev) {
+  const tts = ev.secciones.filter((s) => s.tipo === "TTS").length;
+  openModal(LG("Exportar la serie: ", "Export the series: ") + ev.nombre, `
+    <p class="muted" style="margin-top:0">${LG("Un .zip con el evento, sus secciones en orden (texto, voz, título, cuáles cuentan) y sus audios. En otro nodo se importa en Secciones → 📦 Importar serie.",
+      "A .zip with the event, its sections in order (text, voice, title, which ones count) and their audio. On another node, import it in Sections → 📦 Import series.")}</p>
+    ${tts ? `<label class="check"><input type="checkbox" id="seVoz" checked> ${LG(`Incluir el audio de las ${tts} secciones de voz`, `Include the audio of the ${tts} voice sections`)}</label>
+      <small class="muted" style="display:block;margin:-4px 0 8px 26px">${LG("Así el otro nodo las tiene igual sin generarlas (no necesita Azure). Sin el audio, el archivo pesa menos y allá se generan con su voz.",
+        "That way the other node has them as they are without generating them (no Azure needed). Without the audio, the file is smaller and they're generated there.")}</small>` : ""}
+    <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cerrar", "Close")}</button>
+      <a class="btn primary" id="seGo" href="api/eventos/${ev.id}/serie">📦 ${LG("Descargar", "Download")}</a></div>`);
+  const voz = $("#seVoz");
+  if (voz) voz.onchange = () => ($("#seGo").href = `api/eventos/${ev.id}/serie?voz=${voz.checked ? 1 : 0}`);
+  $("#seGo").onclick = () => setTimeout(closeModal, 300);
+}
+$("#secSerie").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const fd = new FormData(); fd.append("archivo", f);
+  let r;
+  try { r = await run(() => api("api/serie/revisar", { method: "POST", form: fd })); } catch { return; }
+  if (!S.eventos) { try { S.eventos = (await api("api/eventos")).eventos; } catch {} }
+  serieImportar(r);
+};
+function serieImportar(r) {
+  const pl = r.plan, ev = pl.evento;
+  const COMO = { archivo: LG("audio del archivo", "audio from the file"), generar: LG("la voz se genera aquí", "the voice is generated here"),
+    existente: LG("se usa la de aquí", "the one here is used") };
+  const fila = (s) => `<div class="sec-row ${s.error ? "se-mal" : ""}">
+      <span class="n">${s.n}</span>
+      <span class="name"><span class="chip ${esc(s.tipo)}">${esc(s.tipo || "?")}</span> ${esc(s.nombre || LG("(sin nombre)", "(no name)"))}
+        <small>${s.error ? "❌ " + esc(s.error) : (s.existe ? "♻ " + LG("Ya hay una con ese nombre", "One with that name already exists") : "✚ " + LG("Nueva", "New")) + (s.como ? " · " + (COMO[s.como] || esc(s.como)) : "")}${s.nota ? " · ⚠ " + esc(s.nota) : ""}</small></span></div>`;
+  openModal(LG("Importar serie", "Import series"), `
+    <form id="siF" class="an-form" autocomplete="off">
+      <p class="muted" style="margin-top:0"><b translate="no">${esc(r.archivo)}</b> · ${pl.total} ${LG("secciones", "sections")}${pl.audios ? ` · ${pl.audios} ${LG("con audio", "with audio")}` : ""}${pl.con_error ? ` · <span class="warn-t">${pl.con_error} ${LG("con error (se saltan)", "with errors (skipped)")}</span>` : ""}</p>
+      <div class="an-sec"><b>${LG("Evento", "Event")}</b>
+        <label class="check"><input type="checkbox" id="siCrear" ${ev.nombre ? "checked" : ""}> ${LG("Crear un evento con estas secciones, en este orden", "Create an event with these sections, in this order")}</label>
+        <label id="siNomWrap">${LG("Nombre del evento", "Event name")}<input id="siNom" maxlength="120" value="${esc(ev.nombre)}">
+          <small class="muted" id="siNomHint"></small></label>
+        ${ev.voces.length ? `<small class="muted">🎙 ${LG("Voces por turno", "Rotation voices")}: <span translate="no">${ev.voces.map(esc).join(", ")}</span></small>` : ""}
+        ${ev.aviso ? `<small class="warn-t">⚠ ${esc(ev.aviso)}</small>` : ""}</div>
+      ${pl.existen ? `<div class="an-sec"><b>${LG(`${pl.existen} ya existen aquí con el mismo nombre`, `${pl.existen} already exist here with the same name`)}</b>
+        <div class="seg" id="siExi"><button type="button" data-v="usar" class="active">♻ ${LG("Usar las de aquí", "Use the ones here")}</button><button type="button" data-v="nuevas">✚ ${LG("Crear otras", "Create new ones")}</button></div>
+        <small class="muted">${LG("«Usar» no las cambia: sólo las pone en el evento. Una de audio que no trae su archivo siempre usa la de aquí.", "«Use» doesn't change them: it only adds them to the event. An audio one without its file always uses the one here.")}${ev.voces.length
+          ? " " + LG("Si creas el evento, sus voces por turno sí cambian las de voz que no tengan voz propia: se vuelven a generar, también en otros eventos donde estén.",
+            "If you create the event, its rotation voices do change the voice ones without a voice of their own: they're generated again, also in other events that use them.") : ""}</small></div>` : ""}
+      <details class="an-logwrap" ${pl.con_error || pl.total <= 12 ? "open" : ""}><summary>${LG("Qué va a crear", "What it will create")} <span class="muted">(${pl.total})</span></summary>
+        <div class="ex-list">${pl.secciones.map(fila).join("")}</div></details>
+      <div id="siProg" class="hidden" style="margin-top:12px"><progress id="siBar" max="1" value="0" style="width:100%"></progress><small id="siMsg" class="muted"></small></div>
+      <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cerrar", "Close")}</button>
+        <button class="btn primary" id="siGo" ${pl.con_error === pl.total ? "disabled" : ""}>📦 ${LG("Importar", "Import")}</button></div>
+    </form>`);
+  let existentes = "usar";
+  const hint = () => {
+    const crear = $("#siCrear").checked;
+    $("#siNomWrap").classList.toggle("hidden", !crear);
+    const n = $("#siNom").value.trim().toLowerCase();
+    const ya = crear && (S.eventos || []).some((e) => e.nombre.trim().toLowerCase() === n);
+    $("#siNomHint").textContent = ya ? LG("⚠ Ya hay un evento con ese nombre: se crea otro aparte. Cámbiale el nombre si quieres distinguirlos.",
+      "⚠ An event with that name already exists: a separate one is created. Rename it to tell them apart.") : "";
+  };
+  $("#siCrear").onchange = hint; $("#siNom").oninput = hint; hint();
+  const seg = $("#siExi");
+  if (seg) seg.onclick = (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    existentes = b.dataset.v; $$("#siExi button").forEach((x) => x.classList.toggle("active", x === b));
+  };
+  $("#siF").onsubmit = async (e) => {
+    e.preventDefault();
+    const crear = $("#siCrear").checked, nombre = $("#siNom").value.trim();
+    if (crear && !nombre) return toast(LG("Ponle nombre al evento", "Give the event a name"), true);
+    const go = $("#siGo"); busy(go, true, LG("Importando…", "Importing…"));
+    $("#siProg").classList.remove("hidden"); $("#siMsg").textContent = LG("Empezando…", "Starting…");
+    let jid;
+    try { jid = (await api("api/serie/importar", { method: "POST", json: { token: r.token, evento: { crear, nombre }, existentes } })).id; }
+    catch (err) { busy(go, false); $("#siMsg").textContent = "❌ " + err.message; return; }
+    const poll = async () => {
+      let j;
+      try { j = await api("api/serie/importar/" + jid); } catch (err) { if ($("#siMsg")) $("#siMsg").textContent = "❌ " + err.message; return; }
+      if ($("#siBar")) { $("#siBar").max = j.total; $("#siBar").value = j.paso; $("#siMsg").textContent = j.mensaje; }
+      if (j.estado === "trabajando") return setTimeout(poll, 1000);
+      go.classList.add("hidden");
+      if (j.estado === "error") { toast(j.mensaje, true); if ($("#siMsg")) $("#siMsg").innerHTML = "❌ " + esc(j.mensaje) + (j.errores.length ? `<br><span class="warn-t">⚠ ${j.errores.map(esc).join("<br>")}</span>` : ""); return; }
+      toast(j.mensaje, !!j.errores.length);
+      if ($("#siMsg")) $("#siMsg").innerHTML = "✅ " + esc(j.mensaje) + (j.errores.length ? `<br><span class="warn-t">⚠ ${j.errores.map(esc).join("<br>")}</span>` : "");
+      try { S.eventos = (await api("api/eventos")).eventos; } catch {}
+      loadSecciones();
     };
     poll();
   };

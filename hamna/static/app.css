@@ -1220,3 +1220,7 @@ textarea.pron-ta { position: relative; background: transparent !important; displ
 .cxa-ev .row input { flex: 1; min-width: 0; }
 .cxa-ej { display: block; margin-top: 4px; }
 .cxa-ej.err { color: var(--danger); }
+
+/* Importar serie: las secciones con error se ven apagadas y con el motivo en rojo */
+.se-mal { opacity: .75; }
+.se-mal .name small { color: var(--danger, #e5484d); }

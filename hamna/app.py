@@ -14,7 +14,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import VERSION, anuncios, conexaviso, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
+from . import VERSION, anuncios, conexaviso, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, serie, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
 from .engine import engine
 from .live import live
 from .web import App, HTTPError, Response, jsonr, send_file
@@ -1043,6 +1043,44 @@ def secciones_txt(req):
             out.append({"nombre": nombre, "ok": False, "error": str(e)[:200]})
     log.info("%s cargó %d secciones desde .txt", req.user["usuario"], sum(1 for x in out if x["ok"]))
     return ok(resultados=out)
+
+
+# ── Series: importar y exportar un evento completo (issue #5) ────────────────
+@app.route("/api/serie/revisar", ("POST",))
+def serie_revisar(req):
+    """Paso 1: sube el .zip o .json y dice qué va a crear, sin tocar nada."""
+    up = req.files.get("archivo")
+    if not up:
+        raise ValueError("Elige el archivo de la serie")
+    return ok(**serie.revisar(up, req.user["rol"] == "admin"))
+
+
+@app.route("/api/serie/importar", ("POST",))
+def serie_importar(req):
+    """Paso 2: lo crea en segundo plano; la página consulta /api/serie/importar/<id>."""
+    b = req.json()
+    jid = serie.importar(b.get("token"), b, req.user["usuario"], req.user["rol"] == "admin", {
+        "audio": _reemplazar_audio, "voz": _generate_tts, "preparar": _prep_bg,
+        "rehacer": lambda ids, eid: _rehacer_turnos(ids, eid),
+        "compactar": lambda sid: None if settings.load().get("keep_originals", True) else _compact_section(sid)})
+    return ok(id=jid)
+
+
+@app.route("/api/serie/importar/<jid>", rol="operador")
+def serie_importar_estado(req, jid):
+    return ok(**serie.estado(jid))
+
+
+@app.route("/api/eventos/<int:eid>/serie", rol="operador")
+def serie_exportar(req, eid):
+    """El evento con sus secciones y audios en un .zip, para importarlo en otro nodo."""
+    src, nombre = serie.exportar(eid, req.query.get("voz", "1") != "0", req.user["rol"] == "admin")
+    log.info("%s exportó la serie del evento #%s", req.user["usuario"], eid)
+    ascii_name = re.sub(r"[^A-Za-z0-9._ -]", "_", nombre)
+    r = send_file(src, "application/zip")
+    r.headers["Content-Disposition"] = "attachment; filename=\"{}\"; filename*=UTF-8''{}".format(
+        ascii_name, urllib.parse.quote(nombre))
+    return r
 
 
 @app.route("/api/secciones/compactar", ("POST",), rol="admin")
