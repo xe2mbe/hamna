@@ -295,6 +295,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 
 "N min before" only runs early when the event is scheduled; if you start it by hand, it runs at the start. The "when finished" ones also run if you stop the event.
 
+**Own connections for a schedule** (Programación → 🔗 on the card): a schedule can use **the event's** connections (as always) or **its own**, with the same form. That way the same bulletin can link to one hub on Mondays and to another on Thursdays without duplicating the event. *Copy the event's* starts from them. Own connections only apply when that schedule starts the event; started by hand, the event uses its own.
+
 ### Live listening
 
 With the **🔊** speaker on the bottom card (next to the counter) you can listen to the node from the page, on a computer or phone: what HAMNA transmits, the members' check-ins and the linked nodes. It arrives with a 1 to 2 second delay, in radio quality (8 kHz), using about 64 kbps per listener. Up to 8 people can listen at once; any user, even read-only.
@@ -836,6 +838,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 | IRLP | `$SCRIPT/decode <nodo o reflector>` | `$SCRIPT/end` |
 
 "N min antes" se adelanta solo cuando el evento está programado; si lo lanzas a mano, se hace al iniciar. Las de "al terminar" corren también si detienes el evento.
+
+**Conexiones propias de una programación** (Programación → 🔗 en la tarjeta): una programación puede usar las conexiones **del evento** (como siempre) o **propias**, con el mismo formulario. Así el mismo boletín se enlaza los lunes a un hub y los jueves a otro sin duplicar el evento. *Copiar las del evento* parte de ellas. Las propias solo valen cuando esa programación lanza el evento; a mano, el evento usa las suyas.
 
 ### Escuchar en vivo
 

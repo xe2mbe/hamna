@@ -1340,17 +1340,47 @@ def evento_numeracion(req, eid):
 def evento_conexiones(req, eid):
     if not db.get_evento(eid):
         raise HTTPError(404)
-    items = req.json().get("items") or []
+    clean = _conexiones_limpias(req.json().get("items") or [])
+    db.set_conexiones(eid, clean)
+    return ok(conexiones=db.get_conexiones(eid))
+
+
+def _conexiones_limpias(items, quien="el evento"):
+    if not isinstance(items, list):
+        raise ValueError("Las conexiones van en una lista")
     if len(items) > 20:
-        raise ValueError("Máximo 20 acciones por evento")
+        raise ValueError("Máximo 20 acciones por " + quien)
     clean = []
     for i, a in enumerate(items, 1):
         try:
             clean.append(links.validate(a))
         except ValueError as e:
             raise ValueError("Acción {}: {}".format(i, e))
-    db.set_conexiones(eid, clean)
-    return ok(conexiones=db.get_conexiones(eid))
+    return clean
+
+
+@app.route("/api/programacion/<int:pid>/conexiones")
+def prog_conexiones(req, pid):
+    """Conexiones de una programación: las del evento (como siempre) o propias. A mano, el evento usa las suyas."""
+    p = db.row("SELECT id, evento_id, conex_propias FROM programacion WHERE id=?", (pid,))
+    if not p:
+        raise HTTPError(404)
+    return ok(propias=bool(p["conex_propias"]), items=db.get_prog_conexiones(pid),
+              evento=db.get_conexiones(p["evento_id"]))
+
+
+@app.route("/api/programacion/<int:pid>/conexiones", ("PUT",))
+def prog_conexiones_guardar(req, pid):
+    p = db.row("SELECT id, evento_id FROM programacion WHERE id=?", (pid,))
+    if not p:
+        raise HTTPError(404)
+    b = req.json()
+    propias = bool(b.get("propias"))
+    clean = _conexiones_limpias(b.get("items") or [], "programación")
+    db.set_prog_conexiones(pid, propias, clean)
+    log.info("%s: programación #%s con conexiones %s (%d)", req.user["usuario"], pid,
+             "propias" if propias else "del evento", len(clean))
+    return prog_conexiones(req, pid)
 
 
 @app.route("/api/conexiones/probar", ("POST",))
@@ -1588,7 +1618,8 @@ def _prog_rows(eventos=None):
             nums[eid] = {"num_auto": ev.get("num_auto"), "num": ev.get("num"), "numero": ev.get("numero")}
         r.update(nums[eid])                     # número de edición / emisión
         r["duracion"] = durs.get(eid) or 0
-        r["conexiones"] = conex[eid]
+        r["conex_propias"] = bool(r.get("conex_propias"))
+        r["conexiones"] = db.get_prog_conexiones(r["id"]) if r["conex_propias"] else conex[eid]
         try:
             nxt = engine.next_run(r, now) if r["activo"] else None
         except Exception as e:
