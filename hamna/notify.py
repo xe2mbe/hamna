@@ -46,6 +46,7 @@ KINDS = {
     "nodos": "tg_on_nodes",          # un nodo dejó de reportar al hub (o volvió)
     "grabacion": "tg_on_rec",        # empezó / terminó una grabación
     "anuncio": "tg_on_anuncio",      # un anuncio se saltó (canal ocupado) o falló
+    "conexion": "cxa_tg",            # avisos de conexión (conexaviso.py; también exige cxa_on)
 }
 MAX_LINES = 40          # Telegram corta en 4096 caracteres
 

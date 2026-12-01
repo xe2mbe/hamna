@@ -423,6 +423,7 @@ async function poll() {
   renderSys(s.sys, s.version);
   renderLive(s.envivo);
   renderHealthBadge(s.salud);
+  renderAsterisk(s.asterisk);
   S.rec = s.grabacion || {}; S.recAt = Date.now();
   renderRec();
   if (S.tab === "grab" && !!S.rec.grabando !== !!S.recLista) loadGrab();
@@ -1555,6 +1556,7 @@ function showSet(k) {
   if (k === "usuarios") loadUsers();
   if (k === "celulares") loadMoviles();
   if (k === "avisos") loadBotSt();
+  if (k === "cxa") loadCxa();
   if (k === "nodo") loadHubSt();
   if (k === "grabacion") {
     recTituloPrev();
@@ -2286,6 +2288,53 @@ $("#cbLogout").onclick = logoutNow;
 $("#cbPw").onclick = openPerfil;
 /* ── Salud del equipo ─────────────────────────────────────────────────────── */
 const SALUD_ICO = { ok: "✅", nd: "➖", aviso: "⚠️", grave: "❌" };
+/* ── Cambios de Asterisk sin aplicar ─────────────────────────────────────────
+   Cuando rpt.conf cambió después de que arrancó Asterisk (un código DTMF, un tono o una edición a mano),
+   una franja en todas las pestañas lo dice; el administrador lo aplica desde ahí. */
+function renderAsterisk(a) {
+  const box = $("#astBanner");
+  if (!box) return;
+  S.asterisk = a || {};
+  const ap = (a && a.aplicando) || {};
+  const aplicando = ap.estado === "aplicando";
+  if (!a || !a.disponible || (!a.pendiente && !aplicando && !ap.estado)) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  if (aplicando) {
+    box.innerHTML = `<b>⏳ ${esc(ap.mensaje || LG("Aplicando…", "Applying…"))}</b><div class="muted" style="font-size:.84rem">${LG("Los enlaces se cortan unos segundos y se reconectan solos.", "Links drop for a few seconds and reconnect by themselves.")}</div>`;
+    return;
+  }
+  if (!a.pendiente) {   // resultado de la última vez
+    box.innerHTML = `<b>${ap.estado === "ok" ? "✅" : "❌"} ${esc(ap.mensaje || "")}</b>`;
+    box.classList.toggle("new", ap.estado === "error");
+    return;
+  }
+  box.classList.add("new");
+  const admin = isAdmin();
+  const fallo = ap.estado === "error" ? `<div class="err" style="margin-top:4px">❌ ${esc(ap.mensaje || "")}</div>` : "";
+  box.innerHTML = `<div class="upd-head"><div><b>⚠ ${LG("rpt.conf tiene cambios que Asterisk todavía no carga", "rpt.conf has changes Asterisk hasn't loaded yet")}</b>${fallo}
+      <div class="muted" style="font-size:.84rem">${LG("Los cambios funcionan hasta reiniciar Asterisk. Los enlaces se cortan unos segundos y se reconectan solos; si hay un evento o un anuncio al aire, espera a que termine.", "Changes work only after Asterisk restarts. Links drop for a few seconds and reconnect by themselves; if an event or an announcement is on the air, it waits for it to finish.")}</div></div>
+    ${admin ? (a.puede ? `<button type="button" class="btn sm primary" id="astAplicar">${LG("Aplicar ahora", "Apply now")}</button>`
+      : `<span class="muted">${LG("Este nodo no permite reiniciar Asterisk desde la página: hazlo desde la terminal.", "This node can't restart Asterisk from the page: do it from the terminal.")}</span>`)
+      : `<span class="muted">${LG("Pídele a un administrador que lo aplique.", "Ask an administrator to apply it.")}</span>`}</div>`;
+  const b = $("#astAplicar");
+  if (b) b.onclick = () => aplicarAsterisk();
+}
+async function aplicarAsterisk(preguntar = true) {
+  if (preguntar && !(await confirmBox(LG("Se va a reiniciar Asterisk para que tome los cambios de rpt.conf. Los enlaces se cortan unos segundos y se reconectan solos. Si el nodo no vuelve, se regresa la configuración anterior. ¿Continuar?",
+    "Asterisk will restart to load the rpt.conf changes. Links drop for a few seconds and reconnect by themselves. If the node doesn't come back, the previous configuration is restored. Continue?"), LG("Reiniciar Asterisk", "Restart Asterisk")))) return;
+  try { await api("api/asterisk/aplicar", { method: "POST" }); } catch (err) { return toast(err.message, true); }
+  poll();
+}
+/* Justo después de guardar algo que cambia rpt.conf: preguntar si se aplica ya, en lugar de un aviso que se va solo */
+async function ofrecerAplicar(que) {
+  if (!isAdmin() || !(S.asterisk || {}).disponible) return;
+  try { renderAsterisk((await api("api/status")).asterisk); } catch {}
+  const a = S.asterisk || {};
+  if (!a.pendiente) return;
+  if (!a.puede) return toast(LG(`${que} quedó en rpt.conf. Funciona hasta reiniciar Asterisk (desde la terminal en este nodo).`, `${que} is in rpt.conf. It works only after Asterisk restarts (from the terminal on this node).`));
+  if (await confirmBox(LG(`${que} quedó guardado en rpt.conf, pero Asterisk lo lee hasta que se reinicia. ¿Reiniciar Asterisk ahora? Los enlaces se cortan unos segundos y se reconectan solos. Si eliges Cancelar, queda una franja arriba para aplicarlo después.`,
+    `${que} was saved to rpt.conf, but Asterisk only reads it after a restart. Restart Asterisk now? Links drop for a few seconds and reconnect by themselves. If you cancel, a banner at the top lets you apply it later.`), LG("Reiniciar ahora", "Restart now"), false)) aplicarAsterisk(false);
+}
 function renderHealthBadge(worst) {
   const b = $("#monHealth");
   if (!b) return;
@@ -5390,3 +5439,57 @@ function hzFormatos(k) {
     <label class="check"><input type="radio" name="hzf_${k}" value="12h"> 9 pm</label></div>`;
 }
 
+/* ── Ajustes → Avisos de conexión (conexaviso.py) ────────────────────────────
+   Las casillas y frases se guardan con la barra de Ajustes; aquí, los ejemplos, ▶ escuchar y
+   el anuncio robótico de ASL (telemdefault), que cambia rpt.conf y se aplica al reiniciar Asterisk. */
+async function loadCxa() {
+  let d;
+  try { d = await api("api/conexion-avisos"); } catch (e) { $("#cxaTelem").textContent = e.message; return; }
+  S.cxa = d;
+  for (const ev of ["entrante", "saliente", "desconexion"]) {
+    const inp = $(`#setForm [name="cxa_frase_${ev}"]`);
+    inp.placeholder = d.fabrica[ev];
+    $(`.cxa-ev[data-ev="${ev}"] .cxa-ej`).textContent = LG("Así queda: ", "Result: ") + "«" + d.ejemplos[ev].texto + "»";
+  }
+  renderCxaTelem(d.telemetria);
+}
+function renderCxaTelem(t) {
+  const box = $("#cxaTelem");
+  if (!t || !t.disponible) { box.innerHTML = esc((t && t.motivo) || ""); return; }
+  const donde = t.seccion && t.seccion !== t.nodo ? LG(` (viene de la plantilla [${t.seccion}])`, ` (from template [${t.seccion}])`) : "";
+  box.innerHTML = `<p style="margin:0 0 8px">${LG("Es la telemetría de app_rpt: «node 2 0 0 0 connected to node…». ", "It's app_rpt's telemetry: «node 2 0 0 0 connected to node…». ")}
+      ${t.apagado ? LG("<b>Está apagada</b> en este nodo (telemdefault = 0).", "<b>It's off</b> on this node (telemdefault = 0).")
+        : LG(`<b>Está encendida</b>: telemdefault = ${esc(t.valor)}${esc(donde)}.`, `<b>It's on</b>: telemdefault = ${esc(t.valor)}${esc(donde)}.`)}
+      ${LG("Al apagarla también se callan las confirmaciones de los comandos DTMF y los anuncios de otros nodos enlazados no cambian (eso lo decide cada nodo).", "Turning it off also silences DTMF command confirmations; what other linked nodes announce doesn't change (each node decides).")}</p>
+    <button type="button" class="btn sm ${t.apagado ? "" : "danger"}" id="cxaTelemBtn">${t.apagado ? LG("Regresar el anuncio de ASL", "Bring back the ASL announcement") : LG("Apagar el anuncio de ASL", "Turn off the ASL announcement")}</button>
+    <small class="muted" style="display:block;margin-top:6px">${LG("Cambia rpt.conf (se guarda una copia antes) y funciona al reiniciar Asterisk.", "Changes rpt.conf (a copy is saved first) and works after Asterisk restarts.")}</small>`;
+  $("#cxaTelemBtn").onclick = async () => {
+    const apagar = !t.apagado;
+    try {
+      const r = await run(() => api("api/conexion-avisos/telemetria", { method: "POST", json: { apagar } }),
+        apagar ? LG("Anuncio de ASL apagado en rpt.conf", "ASL announcement turned off in rpt.conf") : LG("Anuncio de ASL regresado en rpt.conf", "ASL announcement restored in rpt.conf"));
+      renderCxaTelem(r.telemetria);
+      ofrecerAplicar(apagar ? LG("Apagar el anuncio de ASL", "Turning off the ASL announcement") : LG("Regresar el anuncio de ASL", "Restoring the ASL announcement"));
+    } catch {}
+  };
+}
+$("#setForm").addEventListener("input", (e) => {
+  const m = (e.target.name || "").match(/^cxa_frase_(\w+)$/);
+  if (!m) return;
+  clearTimeout(S.cxaT);
+  S.cxaT = setTimeout(async () => {
+    const ej = $(`.cxa-ev[data-ev="${m[1]}"] .cxa-ej`);
+    try { const r = await api("api/conexion-avisos/ejemplo", { method: "POST", json: { evento: m[1], frase: e.target.value } }); ej.textContent = LG("Así queda: ", "Result: ") + "«" + r.texto + "»"; ej.classList.remove("err"); }
+    catch (err) { ej.textContent = err.message; ej.classList.add("err"); }
+  }, 400);
+});
+$("#setForm").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cxa-oir]"); if (!b) return;
+  const ev = b.dataset.cxaOir;
+  busy(b, true, "…");
+  try {
+    const r = await api("api/conexion-avisos/ejemplo", { method: "POST", json: { evento: ev, frase: $(`#setForm [name="cxa_frase_${ev}"]`).value, oir: true } });
+    const a = $("#cxaAudio"); a.src = r.url; a.play().catch(() => {});
+  } catch (err) { toast(err.message, true); }
+  finally { busy(b, false); }
+});

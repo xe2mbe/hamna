@@ -14,7 +14,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import VERSION, anuncios, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
+from . import VERSION, anuncios, conexaviso, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
 from .engine import engine
 from .live import live
 from .web import App, HTTPError, Response, jsonr, send_file
@@ -384,7 +384,57 @@ def status(req):
     from . import grabar
     s["grabacion"] = grabar.grabadora.estado()
     s["salud"] = health.worst()
+    s["asterisk"] = _asterisk_resumen()
     return jsonr(s)
+
+
+def _asterisk_resumen():
+    """Cambios de rpt.conf que Asterisk aún no carga (franja en todas las pestañas)."""
+    try:
+        from . import rptconf
+        return rptconf.resumen(settings.load())
+    except Exception:
+        log.exception("Revisar si rpt.conf tiene cambios sin aplicar")
+        return {"disponible": False}
+
+
+@app.route("/api/asterisk/aplicar", ("POST",), rol="admin")
+def asterisk_aplicar(req):
+    """Reinicia Asterisk para que tome rpt.conf. Espera a que no haya nada al aire (evento ni anuncio)."""
+    from . import rptconf
+    return ok(aplicando=rptconf.aplicar(settings.load(), req.user["usuario"]))
+
+
+@app.route("/api/conexion-avisos", rol="admin")
+def cxa_estado(req):
+    """Ajustes → Avisos de conexión: ejemplos de cada frase con lo guardado y el anuncio de ASL."""
+    cfg = settings.load()
+    return ok(ejemplos={ev: conexaviso.ejemplo(cfg, ev) for ev in conexaviso.EVENTOS},
+              fabrica=conexaviso.FRASES, variables=conexaviso.VARIABLES, telemetria=conexaviso.telemetria(cfg))
+
+
+@app.route("/api/conexion-avisos/ejemplo", ("POST",), rol="admin")
+def cxa_ejemplo(req):
+    """Cómo queda una frase antes de guardarla (y, si se pide, cómo suena)."""
+    b = req.json()
+    ev = b.get("evento")
+    if ev not in conexaviso.EVENTOS:
+        raise ValueError("Evento inválido")
+    cfg = settings.load()
+    cfg = dict(cfg, **{conexaviso.clave_frase(ev): conexaviso.validar_frase(b.get("frase"))})
+    ej = conexaviso.ejemplo(cfg, ev, str(b.get("nodo") or "2000").strip()[:12])
+    if b.get("oir"):
+        nombre, _dicho, dur = anuncios.vista_previa(ej["voz"], cfg, None)
+        ej.update(url="api/archivo/tmp/" + nombre, duracion=round(dur, 1))
+    return ok(**ej)
+
+
+@app.route("/api/conexion-avisos/telemetria", ("POST",), rol="admin")
+def cxa_telemetria(req):
+    """Apagar (telemdefault = 0) o regresar el anuncio de conexión de ASL. Cambia rpt.conf: se aplica al reiniciar."""
+    t = conexaviso.cambiar_telemetria(settings.load(), bool(req.json().get("apagar")))
+    log.info("%s %s el anuncio de conexión de ASL", req.user["usuario"], "apagó" if t.get("apagado") else "encendió")
+    return ok(telemetria=t)
 
 
 @app.route("/api/salud")
@@ -2092,7 +2142,8 @@ NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anun
             "normalize_target": float, "pause_volume": int, "ab_keep": int, "ab_recv_keep": int,
             "tg_recordar_dias": int, "hub_alerta_min": int, "rec_silencio_min": int, "rec_max_min": int,
             "rec_dias": int, "avisos_cada_min": int}
-BOOL_KEYS = {"sin_rf", "avisos_on", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
+BOOL_KEYS = {"cxa_on", "cxa_voz", "cxa_tg", "cxa_entrante", "cxa_saliente", "cxa_desconexion",
+             "sin_rf", "avisos_on", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
              "tg_enabled", "tg_on_error", "tg_on_preflight", "tg_on_sync", "tg_on_start", "tg_on_end",
              "tg_on_upcoming", "tg_on_section", "tg_on_backup", "tg_on_anuncio", "tg_on_health", "tg_on_collab", "tg_bot_on", "tg_collab_dm", "ab_tg_on", "hub_on", "tg_on_nodes", "rec_tg", "tg_on_rec", "ab_enabled", "ab_node_on", "ab_cloud_on", "ab_sin_claves_nodo", "ab_sin_claves_nube", "ab_sin_claves_tg", "tts_fallback"}
 STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_key_cmd",
@@ -2100,7 +2151,8 @@ STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_ke
             "azure_voice", "azure_style", "espeak_voice", "tg_chat", "tg_upcoming_mins",
             "google_voice", "eleven_voice", "eleven_voice_name", "eleven_model",
             "ab_hora", "ab_node_url", "ab_node_pin", "ab_cloud_folder", "hub_url", "hub_pin", "rec_auto", "rec_titulo",
-            "url_dominios", "url_cafile", "avisos_url", "avisos_destino"}
+            "url_dominios", "url_cafile", "avisos_url", "avisos_destino",
+            "cxa_frase_entrante", "cxa_frase_saliente", "cxa_frase_desconexion"}
 
 
 @app.route("/api/fuente-avisos/estado")
@@ -2147,6 +2199,9 @@ def ajustes_save(req):
         if bad:
             raise ValueError("Minutos de aviso inválidos: usa números de 1 a 1440 separados por coma")
         upd["tg_upcoming_mins"] = ", ".join(str(m) for m in notify.upcoming_minutes(upd))
+    for ev in conexaviso.EVENTOS:
+        if conexaviso.clave_frase(ev) in upd:
+            upd[conexaviso.clave_frase(ev)] = conexaviso.validar_frase(upd[conexaviso.clave_frase(ev)])
     if "ab_hora" in upd and not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", upd["ab_hora"]):
         raise ValueError("Hora del respaldo inválida (HH:MM)")
     if "rec_titulo" in upd:

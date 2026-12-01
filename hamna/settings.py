@@ -89,6 +89,11 @@ DEFAULTS = {
     "tg_on_section": False,
     "tg_on_backup": True,
     "tg_on_anuncio": False,       # un anuncio se saltó o falló (anuncios._anotar)
+    # Avisos de conexión (conexaviso.py): todo apagado de fábrica
+    "cxa_on": False, "cxa_voz": True, "cxa_tg": False,
+    "cxa_entrante": True, "cxa_saliente": False, "cxa_desconexion": False,
+    "cxa_frase_entrante": "", "cxa_frase_saliente": "", "cxa_frase_desconexion": "",   # vacío = la de fábrica
+    "cxa_telem_antes": "",        # lo que tenía telemdefault antes de que HAMNA lo apagara
     "dias_sin_tx": "",            # días sin transmisión del nodo (AAAA-MM-DD, coma); solo eventos (engine.dias_nodo)
     "tg_on_health": True,
     "tg_on_collab": True,
