@@ -666,14 +666,17 @@ def _apply_section(req, sid, tipo, is_new):
     db.update_seccion(sid, **fields)
     if up and not settings.load().get("keep_originals", True):
         _compact_section(sid)
-    otras = []
+    otras, tocados = [], set()
     if tipo == "TTS" and "voz" in fields and turnos.propia(fields) != antes_propia:
         # puso o quitó su voz propia: en los eventos con voces por turno se recorren los turnos de las demás
         for eid in turnos.eventos_de(sid):
-            otras += turnos.asignar(eid)
+            nuevas = turnos.asignar(eid)
+            if nuevas:
+                otras += nuevas
+                tocados.add(eid)
     if tipo == "TTS" and (is_new or truthy(form.get("generar", "0")) or sid in otras):
         _generate_tts(sid)
-    _rehacer_turnos([x for x in otras if x != sid])
+    _rehacer_turnos([x for x in otras if x != sid], tocados)
 
 
 # ── Mis secciones (rol colaborador) ──────────────────────────────────────────
@@ -1404,7 +1407,7 @@ def evento_del(req, eid):
         raise ValueError("No se puede borrar un evento que está al aire")
     sids = [s["id"] for s in db.get_secciones_by_evento(eid)] if turnos.voces(db.get_evento(eid)) else []
     db.delete_evento(eid)
-    _rehacer_turnos(turnos.soltar(sids))       # las que tenían voz por turno de este evento
+    _rehacer_turnos(*turnos.soltar(sids))      # las que tenían voz por turno de este evento
     return ok()
 
 
@@ -1446,8 +1449,9 @@ def evento_add_sec(req, eid):
 def evento_rm_sec(req, eid, sid):
     db.remove_seccion_from_evento(eid, sid)
     cambian = turnos.asignar(eid)
-    cambian += [x for x in turnos.soltar([sid]) if x not in cambian]   # la que salió no se queda con su turno
-    return ok(voces_cambian=_rehacer_turnos(cambian, eid))
+    sueltas, otros = turnos.soltar([sid])                          # la que salió no se queda con su turno
+    cambian += [x for x in sueltas if x not in cambian]
+    return ok(voces_cambian=_rehacer_turnos(cambian, otros | {eid}))
 
 
 @app.route("/api/eventos/<int:eid>/orden", ("PUT",))
@@ -1464,10 +1468,11 @@ def evento_voces(req, eid):
     lista = turnos.limpiar(req.json().get("voces"))
     db.set_voces_turno(eid, json.dumps(lista) if lista else "")
     log.info("%s puso %d voces por turno en el evento #%s", req.user["usuario"], len(lista), eid)
-    cambian = turnos.asignar(eid, limpiar_si_vacio=True)
+    cambian, otros = turnos.asignar(eid, limpiar_si_vacio=True), set()
     if not lista:   # las que estén también en otro evento con voces por turno toman la de ese
-        cambian += [x for x in turnos.soltar([s["id"] for s in db.get_secciones_by_evento(eid)]) if x not in cambian]
-    return ok(voces=lista, voces_cambian=_rehacer_turnos(cambian, eid))
+        sueltas, otros = turnos.soltar([s["id"] for s in db.get_secciones_by_evento(eid)])
+        cambian += [x for x in sueltas if x not in cambian]
+    return ok(voces=lista, voces_cambian=_rehacer_turnos(cambian, otros | {eid}))
 
 
 # Secciones que cambiaron de voz por turno: se vuelven a generar en segundo plano, una por una.
@@ -1478,8 +1483,9 @@ _turnos_lock = threading.Lock()
 _turnos_estado = {"activo": False, "actual": None, "eventos": set()}
 
 
-def _rehacer_turnos(ids, eid=None):
-    """Encola la voz de esas secciones (y el evento a preparar al final). Devuelve cuántas se encolaron."""
+def _rehacer_turnos(ids, eventos=None):
+    """Encola la voz de esas secciones y los eventos a preparar al final (un id o varios).
+    Devuelve cuántas secciones se encolaron."""
     ids = [int(x) for x in ids or []]
     if not ids:
         return 0
@@ -1487,8 +1493,9 @@ def _rehacer_turnos(ids, eid=None):
         for sid in ids:
             if sid not in _turnos_cola:
                 _turnos_cola.append(sid)
-        if eid:
-            _turnos_estado["eventos"].add(int(eid))
+        if isinstance(eventos, int):
+            eventos = [eventos]
+        _turnos_estado["eventos"].update(int(e) for e in eventos or () if e)
         arrancar = not _turnos_estado["activo"]
         _turnos_estado["activo"] = True
     if arrancar:

@@ -96,8 +96,9 @@ def asignar(eid, limpiar_si_vacio=False):
 def soltar(sids):
     """Secciones que salieron de un evento con voces por turno (se quitaron, se borró el evento o se vació
     su lista): si siguen en otro evento con voces por turno, toman la que les toque ahí; si no, pierden la
-    voz de turno y regresan a la de Ajustes. Devuelve los ids que hay que volver a generar."""
-    cambiadas = []
+    voz de turno y regresan a la de Ajustes. Devuelve (ids que hay que volver a generar, eventos donde
+    cambió alguna voz y hay que preparar al terminar)."""
+    cambiadas, eventos = [], set()
     for sid in sids:
         s = db.get_seccion(sid)
         if not s or s.get("tipo") != "TTS":
@@ -105,12 +106,15 @@ def soltar(sids):
         otros = eventos_de(sid)
         if otros:
             for eid in otros:
-                cambiadas += [x for x in asignar(eid) if x not in cambiadas]
+                nuevas = [x for x in asignar(eid) if x not in cambiadas]
+                if nuevas:
+                    cambiadas += nuevas
+                    eventos.add(eid)
         elif s.get("voz_turno"):
             db.update_seccion(sid, voz_turno="")
             if not propia(s) and (s.get("texto_tts") or "").strip() and sid not in cambiadas:
                 cambiadas.append(sid)
-    return cambiadas
+    return cambiadas, eventos
 
 
 def eventos_de(sid):
