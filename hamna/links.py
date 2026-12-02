@@ -246,6 +246,7 @@ _temp_lock = threading.RLock()
 _temp = {"dato": None, "leido": False, "propio": False}
 SOLTAR_INTENTOS = 3
 SOLTAR_PAUSA = 3.0            # s entre intentos de desconectar
+SOLTAR_ESPERA = 6.0           # s que se espera a que se vea suelto (IRLP borra «active» al terminar su script)
 RECUPERAR_MAX = 15 * 60       # s: después de un reinicio, uno más viejo ya no se desconecta solo
 
 
@@ -427,8 +428,11 @@ def soltar_temporal(cfg, origen):
                         _irlp(a)             # IRLP solo tiene un enlace, y ya se vio que es este
                 finally:
                     _temp["propio"] = False
-                if _nuestro(d, cfg)[1]:
-                    raise RuntimeError("sigue conectado")
+                fin = time.time() + SOLTAR_ESPERA
+                while _nuestro(d, cfg)[1]:          # no mandar otra vez enseguida: puede tardar en verse suelto
+                    if time.time() >= fin:
+                        raise RuntimeError("sigue conectado")
+                    time.sleep(0.5)
                 _temp_poner(None)
                 return "desconectó {}".format(que)
             except Exception as ex:
