@@ -836,6 +836,8 @@ def _avisar_falla(a, estado, detalle):
 # ── Al aire ──────────────────────────────────────────────────────────────────
 _hilo = threading.local()
 LINK_SETTLE = 5.0            # s para que el enlace recién pedido se establezca (como engine.LINK_SETTLE)
+LINK_MAX = 10.0              # s más que se espera si todavía no se establece
+CEDE = "Empezó un evento: le cedió el turno"
 ENLACE_ESPERA = 120          # s que se espera canal libre después de conectar (el otro nodo puede estar ocupado)
 
 
@@ -849,7 +851,6 @@ class Emisor:
         self.evento = threading.Event()
         self.actual = None             # {"id", "nombre", "estado": esperando|al_aire, "desde"}
         self.hilo = None
-        self._enlazado = None          # la conexión temporal que hizo el que está en curso (se deshace al terminar)
 
     def start(self):
         if not self.hilo:
@@ -884,13 +885,34 @@ class Emisor:
         with self.lock:
             return bool(self.actual and self.actual.get("estado") == "al_aire")
 
+    def ocupado(self):
+        """Al aire, conectando a otro nodo o con una conexión temporal por deshacer."""
+        with self.lock:
+            return bool(self.actual and (self.actual.get("estado") in ("al_aire", "conectando") or links.hay_temporal()))
+
     def esperar_fin(self, maximo=MAX_SEG_RANGO[1] + 15):
-        """Para quien va a transmitir otra cosa: espera a que termine el anuncio en curso."""
+        """Para quien va a transmitir otra cosa: espera a que termine el anuncio en curso y a que deshaga su conexión
+        temporal. Si el anuncio todavía no habla (o está entre dos tramos), es él quien cede el turno (_enlazar)."""
         fin = time.time() + maximo
-        while self.al_aire() and time.time() < fin:
+        while self.ocupado() and time.time() < fin:
             time.sleep(0.5)
 
+    def _recuperar(self):
+        """Al arrancar: la conexión temporal que quedó si HAMNA se reinició a medio anuncio."""
+        a = {"id": 0, "nombre": "🔗 Conexión temporal"}
+        try:
+            hizo = links.recuperar_temporal(settings.load(), "Anuncio")
+            if hizo:
+                _anotar(a, "ok", "HAMNA se reinició a medio anuncio: " + hizo)
+        except Exception as ex:
+            log.warning("Conexión temporal de antes de reiniciar: %s", ex)
+            try:
+                _anotar(a, "error", "HAMNA se reinició a medio anuncio. Revisa si quedó conectado {}".format(ex))
+            except Exception:
+                log.exception("Al anotar la conexión temporal")
+
     def _loop(self):
+        self._recuperar()
         while True:
             self.evento.wait(5)
             self.evento.clear()
@@ -923,34 +945,64 @@ class Emisor:
 
     def _enlazar(self, e, destino, be, cfg, nombre):
         """Ya con el canal libre: la conexión temporal del anuncio o del aviso, si tiene y si sale por la red
-        (por «solo RF» no tiene caso conectar). False si después de conectar el canal no se liberó."""
+        (por «solo RF» no tiene caso conectar). Devuelve "" si puede salir, o por qué no: después de conectar el
+        canal no se liberó, o empezó un evento (que está esperando a que esto termine: esperar_fin)."""
         if not e or destino != "red":
-            return True
+            return ""
+        from .engine import engine
+        with self.lock:
+            self.actual.update(estado="conectando")     # primero: desde aquí un evento que empieza espera
+        if engine.busy():
+            return CEDE
         try:
             hecho, nota = links.conectar_temporal(e, cfg, "Anuncio")
         except Exception as ex:
             log.warning("«%s»: no pude conectar a %s: %s", nombre, links.enlace_texto(e), ex)
             _hilo.nota = " · ⚠ no pude conectar a {}: {}".format(links.enlace_texto(e), str(ex)[:80])
-            return True          # sale igual, por donde ya esté enlazado
-        _hilo.nota = " · 🔗 " + nota
+            hecho = False        # sale igual, por donde ya esté enlazado
+        else:
+            _hilo.nota = " · 🔗 " + nota
         if not hecho:
-            return True
-        self._enlazado = e
-        log.info("«%s»: conectó a %s para decirlo", nombre, links.enlace_texto(e))
-        with self.lock:
-            self.actual.update(estado="conectando")
-        time.sleep(LINK_SETTLE)
-        return self._esperar_libre(be, cfg, ENLACE_ESPERA)
+            with self.lock:
+                self.actual.update(estado="esperando")
+            return ""
+        desde, est = time.time(), None
+        while True:
+            if engine.busy():
+                return CEDE
+            pasado = time.time() - desde
+            if pasado >= LINK_SETTLE:
+                est = links.establecido(e, cfg)
+                if est is not False or pasado >= LINK_SETTLE + LINK_MAX:
+                    break
+            time.sleep(min(1.0, max(0.1, LINK_SETTLE - pasado)))
+        if est is False:
+            _hilo.nota = " · ⚠ pedí conectar a {}, pero el enlace no se estableció".format(links.enlace_texto(e))
+        elif est is None:
+            _hilo.nota = " · ⚠ pedí conectar a {}, pero no pude comprobar el enlace".format(links.enlace_texto(e))
+        log.info("«%s»: pidió conectar a %s (establecido: %s)", nombre, links.enlace_texto(e), est)
+        if self._esperar_libre(be, cfg, ENLACE_ESPERA, ceder=True):
+            return ""
+        return CEDE if engine.busy() else "Después de conectar, el canal siguió ocupado {} min".format(ENLACE_ESPERA // 60)
 
     def _soltar(self):
-        e, self._enlazado = self._enlazado, None
-        if not e or not e.get("desconectar", True):
+        """Al terminar: deshace la conexión temporal. Si no se puede, queda en la bitácora (y avisa por Telegram)."""
+        if not links.hay_temporal():
             return
+        with self.lock:
+            nombre = (self.actual or {}).get("nombre") or ""
+        _hilo.nota = ""
         try:
-            links.soltar_temporal(e, settings.load(), "Anuncio")
-            log.info("Desconectó %s al terminar", links.enlace_texto(e))
+            hizo = links.soltar_temporal(settings.load(), "Anuncio")
+            if hizo:
+                log.info("«%s»: al terminar, %s", nombre, hizo)
         except Exception as ex:
-            log.warning("No pude desconectar %s al terminar: %s", links.enlace_texto(e), ex)
+            log.warning("«%s»: no pude desconectar al terminar: %s", nombre, ex)
+            try:
+                _anotar({"id": 0, "nombre": "🔗 " + nombre}, "error",
+                        "No pude desconectar al terminar. Revisa si quedó conectado {}".format(ex))
+            except Exception:
+                log.exception("Al anotar que no se pudo desconectar")
 
     def _uno(self, aid, motivo, destino=None):
         try:
@@ -972,8 +1024,9 @@ class Emisor:
             log.info("Anuncio «%s» saltado: el canal no se liberó en %d min", a["nombre"], ESPERA_MAX // 60)
             _anotar(a, "saltado", "El canal estuvo ocupado {} min".format(ESPERA_MAX // 60))
             return
-        if not self._enlazar(a.get("enlace"), destino, be, cfg, a["nombre"]):
-            _anotar(a, "saltado", "Ya conectado, el canal siguió ocupado {} min".format(ENLACE_ESPERA // 60))
+        mal = self._enlazar(a.get("enlace"), destino, be, cfg, a["nombre"])
+        if mal:
+            _anotar(a, "saltado", mal)
             return
         if a["tipo"] == "url":
             return self._url(a, cfg, be, destino, motivo)
@@ -1029,7 +1082,7 @@ class Emisor:
                 wav, dur, lead = con_silencio(wav, cfg)
                 if lead:
                     leads.append(lead)
-                if i and not self._esperar_libre(be, cfg):
+                if i and not self._esperar_libre(be, cfg, ceder=links.hay_temporal()):
                     _anotar(a, "saltado", "Salieron {} de {} tramos: el canal se ocupó".format(i, len(partes)))
                     return
                 with self.lock:
@@ -1066,8 +1119,9 @@ class Emisor:
         if not self._esperar_libre(be, cfg):
             _anotar(a, "saltado", "El canal estuvo ocupado {} min".format(ESPERA_MAX // 60))
             return
-        if not self._enlazar(it.get("enlace"), destino, be, cfg, it["nombre"]):
-            _anotar(a, "saltado", "Ya conectado, el canal siguió ocupado {} min".format(ENLACE_ESPERA // 60))
+        mal = self._enlazar(it.get("enlace"), destino, be, cfg, it["nombre"])
+        if mal:
+            _anotar(a, "saltado", mal)
             return
         if it.get("tramos") and it.get("texto"):
             return self._audio_tramos(it, a, cfg, be, destino, motivo)
@@ -1111,7 +1165,7 @@ class Emisor:
                 wav, dur, lead = con_silencio(wav, cfg)
                 if lead:
                     leads.append(lead)
-                if i and not self._esperar_libre(be, cfg):
+                if i and not self._esperar_libre(be, cfg, ceder=links.hay_temporal()):
                     _anotar(a, "saltado", "Salieron {} de {} tramos: el canal se ocupó".format(i, len(partes)))
                     return
                 with self.lock:
@@ -1129,10 +1183,14 @@ class Emisor:
             for wav in [w for w, _d in partes] + leads:
                 threading.Timer(30, paths.rm, (wav,)).start()
 
-    def _esperar_libre(self, be, cfg, maximo=ESPERA_MAX):
+    def _esperar_libre(self, be, cfg, maximo=ESPERA_MAX, ceder=False):
+        """ceder: hay una conexión temporal. Si empieza un evento no tiene caso esperar (él espera a que se deshaga)."""
+        from .engine import engine
         fin = time.time() + maximo
         quieto = 0
         while time.time() < fin:
+            if ceder and engine.busy():
+                return False
             if canal_libre(be, cfg):
                 quieto += 1
                 if quieto >= SILENCIO:
