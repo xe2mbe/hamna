@@ -405,6 +405,48 @@ def asterisk_aplicar(req):
     return ok(aplicando=rptconf.aplicar(settings.load(), req.user["usuario"]))
 
 
+# ── Tonos de cortesía y telemetría (rpt.conf) ─────────────────────────────────
+@app.route("/api/tonos", rol="admin")
+def tonos(req):
+    from . import rptconf
+    return jsonr(rptconf.estado(settings.load()))
+
+
+@app.route("/api/tonos", ("PUT",), rol="admin")
+def tonos_guardar(req):
+    from . import rptconf
+    b = req.json()
+    st = rptconf.guardar(settings.load(), b.get("tonos") or {}, b.get("uso") or {}, b.get("borrar") or [],
+                         b.get("tiempos") or {}, b.get("interruptores") or {})
+    log.info("%s cambió los tonos y la telemetría en rpt.conf", req.user["usuario"])
+    return ok(**st)
+
+
+@app.route("/api/tonos/aplicar", ("POST",), rol="admin")
+def tonos_aplicar(req):
+    from . import rptconf
+    return ok(aplicando=rptconf.aplicar(settings.load(), req.user["usuario"]))
+
+
+# ── Radio: interfaz SimpleUSB (simpleusb.conf) ───────────────────────────────
+@app.route("/api/radio", rol="admin")
+def radio_estado(req):
+    from . import radio
+    return jsonr(radio.estado(settings.load()))
+
+
+@app.route("/api/radio", ("PUT",), rol="admin")
+def radio_guardar(req):
+    from . import radio
+    return ok(**radio.guardar(settings.load(), req.json().get("cambios") or {}, req.user["usuario"]))
+
+
+@app.route("/api/radio/cargado", rol="admin")
+def radio_cargado(req):
+    from . import radio
+    return ok(texto=radio.cargado(settings.load()))
+
+
 @app.route("/api/conexion-avisos", rol="admin")
 def cxa_estado(req):
     """Ajustes → Avisos de conexión: ejemplos de cada frase con lo guardado y el anuncio de ASL."""

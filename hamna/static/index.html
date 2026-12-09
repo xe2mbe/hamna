@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="static/icon-180.png">
 <link rel="manifest" href="static/manifest.webmanifest">
 <meta name="theme-color" content="#0f1a33">
-<link rel="stylesheet" href="static/app.css?v=1.61.0">
+<link rel="stylesheet" href="static/app.css?v=1.62.0">
 </head>
 <body>
 
@@ -273,6 +273,8 @@
           <button data-set="grabacion">Grabación</button>
           <button data-set="usuarios">Usuarios</button>
           <button data-set="celulares" id="setNavCel">Celulares</button>
+          <button data-set="tonos" id="setNavTonos">Tonos</button>
+          <button data-set="radio" id="setNavRadio">Radio</button>
           <button data-set="avisos">Avisos</button>
           <button data-set="cxa">Avisos de conexión</button>
           <button data-set="respaldo">Respaldo</button>
@@ -593,6 +595,17 @@
             <div id="allSessions" class="slist"></div>
           </fieldset>
 
+          <fieldset data-set="tonos" class="hidden">
+            <legend>Tonos y telemetría</legend>
+            <p class="muted" style="margin-top:0">El tono que suena cuando alguien suelta el PTT y la telemetría del nodo. Se guarda en <code translate="no">rpt.conf</code> (con copia del archivo anterior) y se aplica al reiniciar Asterisk.</p>
+            <div id="tonosBox"><p class="muted">Cargando…</p></div>
+          </fieldset>
+          <fieldset data-set="radio" class="hidden">
+            <legend>Radio</legend>
+            <p class="muted" style="margin-top:0">La interfaz USB entre el nodo y el radio. Se guarda en <code translate="no">simpleusb.conf</code> (con copia del archivo anterior) y se aplica al momento, sin reiniciar Asterisk.</p>
+            <div id="radioBox"><p class="muted">Cargando…</p></div>
+          </fieldset>
+
           <fieldset data-set="celulares" class="hidden">
             <legend>Acceso desde el celular</legend>
             <p class="muted" style="margin-top:0">Usuarios que entran al nodo con una aplicación (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Cada quien tiene su usuario y contraseña. No son los usuarios de esta página. Se aplica al momento, sin reiniciar Asterisk ni cortar a nadie.</p>
@@ -775,7 +788,7 @@
 </div>
 <div class="toast hidden" id="toast"></div>
 
-<script src="static/i18n.js?v=1.61.0"></script>
-<script src="static/app.js?v=1.61.0"></script>
+<script src="static/i18n.js?v=1.62.0"></script>
+<script src="static/app.js?v=1.62.0"></script>
 </body>
 </html>

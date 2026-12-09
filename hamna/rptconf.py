@@ -2,8 +2,8 @@
 HAMNA Web — rpt.conf: cambiar una clave de la sección del nodo con copia, saber si
 Asterisk ya cargó los cambios y aplicarlos reiniciándolo.
 
-Lo trae de ASLSCAN (rptconf.py), solo lo que HAMNA usa: por ahora, apagar o
-regresar el anuncio de conexión de ASL (telemdefault, conexaviso.py).
+Lo trae de ASLSCAN (rptconf.py): apagar o regresar el anuncio de conexión de
+ASL (telemdefault, conexaviso.py) y Ajustes → Tonos y telemetría (abajo).
 
 Asterisk lee rpt.conf al arrancar: los cambios se aplican al reiniciarlo (en
 ASL3 con `systemctl restart asterisk`, en HamVOIP con astres.sh; nunca
@@ -303,3 +303,218 @@ def aplicar(cfg, usuario):
     threading.Thread(target=work, daemon=True, name="hamna-aplicar").start()
     _pend.update(t=0.0)
     return dict(_aplicar)
+
+
+# ── Tonos de cortesía y telemetría (Ajustes → Tonos y telemetría) ──────────────
+# Traído de ASLSCAN 1.21. Lee y cambia: los tonos ctN, remotetx y remotemon de la
+# sección de telemetría del nodo; cuál ctN usa (unlinkedct, linkunkeyct, remotect);
+# unkeywait y hangtime; y en la sección del nodo nounkeyct, telemdefault,
+# holdofftelem, telemnomdb y telemduckdb. Se aplica al reiniciar Asterisk.
+USOS = ("unlinkedct", "linkunkeyct", "remotect")
+ENLACE = ("remotetx", "remotemon")      # tonos directos (no ctN) de la sección de telemetría
+# (clave, dónde va, mínimo, máximo) — ms
+TIEMPOS = {"unkeywait": ("espera", 0, 5000), "hangtime": ("nodo", 0, 10000)}
+# Encender / apagar, en la sección del nodo: (tipo, mínimo, máximo)
+#   nounkeyct     1 = sin tono de cortesía (ni su pausa)
+#   telemdefault  0 = telemetría apagada · 1 = encendida · 2 = solo un rato después de un comando
+#   holdofftelem  1 = esperar a que no haya nadie hablando para dar la telemetría
+#   telemnomdb / telemduckdb  volumen de la telemetría y cuánto baja mientras alguien habla (dB)
+INTERRUPTORES = {"nounkeyct": ("sino", 0, 1), "telemdefault": ("num", 0, 2), "holdofftelem": ("sino", 0, 1),
+                 "telemnomdb": ("num", -30, 10), "telemduckdb": ("num", -60, 0)}
+CT_RX = re.compile(r"^ct(\d{1,2})$")
+SEG_RX = re.compile(r"\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)")
+MAX_SEG = 12
+
+
+def segmentos(valor):
+    """«|t(f1,f2,ms,amp)(…)» → [[f1, f2, ms, amp], …]; None si no es un tono (p. ej. un archivo de sonido)."""
+    v = (valor or "").strip()
+    if not v.startswith("|t"):
+        return None
+    cuerpo = v[2:].strip()
+    segs = [[int(x) for x in m.groups()] for m in SEG_RX.finditer(cuerpo)]
+    if not segs or SEG_RX.sub("", cuerpo).strip():
+        return None
+    return segs
+
+
+def tono_texto(segs):
+    return "|t" + "".join("({},{},{},{})".format(*s) for s in segs)
+
+
+def validar_segmentos(segs):
+    if not isinstance(segs, list) or not 1 <= len(segs) <= MAX_SEG:
+        raise ValueError("Cada tono lleva de 1 a {} pitidos".format(MAX_SEG))
+    out = []
+    for s in segs:
+        try:
+            f1, f2, ms, amp = [int(float(x)) for x in s]
+        except (TypeError, ValueError):
+            raise ValueError("Valores inválidos en un tono")
+        if not (0 <= f1 <= 4000 and 0 <= f2 <= 4000):
+            raise ValueError("Las frecuencias van de 0 a 4000 Hz (0 = silencio)")
+        if not 10 <= ms <= 5000:
+            raise ValueError("Cada pitido dura de 10 a 5000 ms")
+        if not 0 <= amp <= 16384:
+            raise ValueError("El volumen (amplitud) va de 0 a 16384")
+        out.append([f1, f2, ms, amp])
+    return out
+
+
+def estado(cfg):
+    """Lo que muestra la página."""
+    base = {"disponible": False, "archivo": RPT_CONF, "aplicando": dict(_aplicar)}
+    if not es_asl(cfg):
+        return dict(base, motivo="Solo en nodos AllStarLink / HamVOIP")
+    try:
+        with open(RPT_CONF, encoding="utf-8", errors="replace") as f:
+            secs = parse(f.read())
+    except OSError as e:
+        return dict(base, motivo="No pude leer {}: {}".format(RPT_CONF, e))
+    nodo = _nodo(cfg)
+    if nodo not in secs:
+        return dict(base, motivo="No encontré la sección [{}] en rpt.conf".format(nodo))
+    tel, _ = _valor(secs, nodo, "telemetry")
+    tel = (tel or "telemetry").strip()
+    if tel not in secs:
+        return dict(base, motivo="No encontré la sección de telemetría [{}] en rpt.conf".format(tel))
+    # Tonos: los de las plantillas primero, los de la sección los reemplazan
+    tonos, cadena, visto, pend = {}, [], set(), [tel]
+    while pend:
+        s = pend.pop(0)
+        if s in visto or s not in secs:
+            continue
+        visto.add(s)
+        cadena.append(s)
+        pend.extend(secs[s]["plantillas"])
+    for s in reversed(cadena):
+        for k, v in secs[s]["claves"].items():
+            if CT_RX.match(k) or k in ENLACE:
+                tonos[k] = {"nombre": k, "valor": v, "segmentos": segmentos(v), "propio": s == tel,
+                            "enlace": k in ENLACE}
+    lista = sorted(tonos.values(), key=lambda t: (0, ENLACE.index(t["nombre"])) if t["enlace"]
+                   else (1, int(CT_RX.match(t["nombre"]).group(1))))
+    uso = {}
+    for k in USOS:
+        v, donde = _valor(secs, nodo, k)
+        uso[k] = {"valor": (v or "").strip(), "propio": donde == nodo}
+    esp, _ = _valor(secs, nodo, "wait_times")
+    esp = (esp or "").strip()
+    tiempos = {}
+    for k, (donde, lo, hi) in TIEMPOS.items():
+        sec = nodo if donde == "nodo" else esp
+        if sec not in secs:
+            continue
+        v, de = _valor(secs, sec, k)
+        try:
+            v = int(float((v or "").strip()))
+        except ValueError:
+            v = None
+        tiempos[k] = {"valor": v, "propio": de == sec, "min": lo, "max": hi}
+    inter = {}
+    for k, (tipo, lo, hi) in INTERRUPTORES.items():
+        v, de = _valor(secs, nodo, k)
+        v = (v or "").strip()
+        if tipo == "sino" and v:
+            n = 1 if v.lower() in ("1", "yes", "y", "true", "on") else 0
+        else:
+            try:
+                n = int(float(v)) if v else None
+            except ValueError:
+                n = None
+        inter[k] = {"valor": n, "texto": v, "propio": de == nodo, "de": de or "", "min": lo, "max": hi}
+    return dict(base, disponible=True, nodo=nodo, seccion_telemetria=tel, seccion_espera=esp if esp in secs else "",
+                tonos=lista, uso=uso, tiempos=tiempos, interruptores=inter,
+                pendiente=pendiente(), puede_aplicar=bool(_comando_reinicio()))
+
+
+def guardar(cfg, tonos, uso, borrar=None, tiempos=None, interruptores=None):
+    """tonos: {ctN: [[f1,f2,ms,amp],…]}; uso: {unlinkedct: "ctN"|""}; borrar: [ctN] propios a quitar."""
+    st = estado(cfg)
+    if not st["disponible"]:
+        raise ValueError(st.get("motivo") or "No disponible")
+    nodo, tel = st["nodo"], st["seccion_telemetria"]
+    existentes = {t["nombre"] for t in st["tonos"]}
+    nuevos = {}
+    for nombre, segs in (tonos or {}).items():
+        nombre = str(nombre).lower()
+        if nombre not in ENLACE and (not CT_RX.match(nombre) or not 1 <= int(nombre[2:]) <= 99):
+            raise ValueError("Nombre de tono inválido: {} (usa ct1 a ct99)".format(nombre))
+        nuevos[nombre] = tono_texto(validar_segmentos(segs))
+    quitar = [str(b).lower() for b in (borrar or [])]
+    if any(q in ENLACE for q in quitar):
+        raise ValueError("Los tonos de cuando el nodo está enlazado no se pueden borrar")
+    disponibles = ((existentes | set(nuevos)) - set(quitar)) - set(ENLACE)
+    cambios_uso = {}
+    for k, v in (uso or {}).items():
+        if k not in USOS:
+            continue
+        v = str(v or "").strip().lower()
+        if v and v not in disponibles:
+            raise ValueError("El tono {} no existe".format(v))
+        cambios_uso[k] = v
+    cambios_t = {}
+    for k, v in (tiempos or {}).items():
+        if k not in TIEMPOS or k not in st["tiempos"]:
+            continue
+        _d, lo, hi = TIEMPOS[k]
+        try:
+            v = int(float(v))
+        except (TypeError, ValueError):
+            raise ValueError("Valor inválido en {}".format(k))
+        if not lo <= v <= hi:
+            raise ValueError("{} va de {} a {} ms".format(k, lo, hi))
+        if v != st["tiempos"][k]["valor"]:
+            cambios_t[k] = v
+    cambios_i = {}
+    for k, v in (interruptores or {}).items():
+        if k not in INTERRUPTORES:
+            continue
+        _t, lo, hi = INTERRUPTORES[k]
+        try:
+            v = int(float(v))
+        except (TypeError, ValueError):
+            raise ValueError("Valor inválido en {}".format(k))
+        if not lo <= v <= hi:
+            raise ValueError("{} va de {} a {}".format(k, lo, hi))
+        if v != st["interruptores"][k]["valor"]:
+            cambios_i[k] = v
+    for q in quitar:
+        t = next((x for x in st["tonos"] if x["nombre"] == q), None)
+        if not t or not t["propio"]:
+            raise ValueError("Solo se pueden borrar los tonos que agregaste ({} es de la plantilla)".format(q))
+        en_uso = [k for k in USOS if (cambios_uso.get(k, st["uso"][k]["valor"]) or "").lower() == q]
+        if en_uso:
+            raise ValueError("No puedes borrar {}: está en uso".format(q))
+    with _lock:
+        with open(RPT_CONF, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            original = f.read()
+        eol = "\r\n" if "\r\n" in original else "\n"
+        lineas = original.splitlines()
+        for nombre, txt in nuevos.items():
+            poner(lineas, tel, nombre, txt)
+        for q in quitar:
+            poner(lineas, tel, q, None)
+        for k, v in cambios_uso.items():
+            poner(lineas, nodo, k, v or None)
+        for k, v in cambios_t.items():
+            poner(lineas, nodo if TIEMPOS[k][0] == "nodo" else st["seccion_espera"], k, str(v))
+        for k, v in cambios_i.items():
+            poner(lineas, nodo, k, str(v))
+        texto = eol.join(lineas) + (eol if original.endswith(("\n", "\r")) else "")
+        if texto == original:
+            return estado(cfg)
+        # Revisión: lo escrito se vuelve a leer igual
+        secs = parse(texto)
+        for nombre, txt in nuevos.items():
+            assert _valor(secs, tel, nombre)[0] == txt, nombre
+        copia = _escribir(texto)
+    log.info("Tonos guardados en rpt.conf (copia anterior: %s): %s%s%s", os.path.basename(copia),
+             ", ".join(sorted(nuevos)) or "-", "; quitados " + ", ".join(quitar) if quitar else "",
+             ("; uso " + ", ".join("{}={}".format(k, v or "ninguno") for k, v in cambios_uso.items()) if cambios_uso else "") +
+             ("; tiempos " + ", ".join("{}={}".format(k, v) for k, v in cambios_t.items()) if cambios_t else "") +
+             ("; " + ", ".join("{}={}".format(k, v) for k, v in cambios_i.items()) if cambios_i else ""))
+    if "telemdefault" in cambios_i:
+        from . import settings
+        settings.save({"cxa_telem_antes": ""})    # ya no aplica lo que guardó «Avisos de conexión»
+    return estado(cfg)

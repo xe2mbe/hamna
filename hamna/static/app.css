@@ -1224,3 +1224,40 @@ textarea.pron-ta { position: relative; background: transparent !important; displ
 /* Importar serie: las secciones con error se ven apagadas y con el motivo en rojo */
 .se-mal { opacity: .75; }
 .se-mal .name small { color: var(--danger, #e5484d); }
+
+/* ── Ajustes → Tonos y telemetría · Radio (de ASLSCAN) ── */
+.ct-uso { display: grid; grid-template-columns: 1fr minmax(180px, 280px) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.ct-uso:first-of-type { border-top: 0; }
+.ct-uso small { display: block; font-size: .78rem; }
+.ct-uso select { margin: 0; }
+.ct-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; margin: 14px 0 8px; }
+.ct-card { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface2); }
+.ct-card.sucio { border-color: var(--accent); }
+.ct-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.ct-head .ct-acc { margin-left: auto; display: flex; gap: 6px; }
+.ct-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 32px; gap: 6px; margin-bottom: 4px; }
+.ct-seg input { margin: 0; padding: 5px 6px; font-size: .85rem; min-width: 0; }
+.ct-segh span { font-size: .7rem; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; }
+.ct-res { font-size: .78rem; }
+.ct-enl { border-left: 3px solid var(--accent); }
+.ct-ms { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .85rem; }
+.ct-ms input { margin: 0; width: 110px; }
+.ct-uso.radio-sucio { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.ct-uso.radio-hecho { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.radio-hechos { margin: 6px 0; padding-left: 20px; }
+.ct-uso input[type=range] { width: 100%; margin: 0; }
+.radio-num { width: 80px; margin: 0; }
+.radio-aviso { margin: 10px 0 0; font-size: .85rem; color: var(--warn, var(--muted)); }
+.radio-ver { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; margin-bottom: 10px; }
+.radio-ver > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.radio-ver code { overflow-wrap: anywhere; }
+.radio-pre { margin: 10px 0 0; padding: 10px; max-height: 320px; overflow: auto; font-size: .8rem; background: var(--surface2); border-radius: var(--radius-sm); white-space: pre-wrap; }
+.ct-desc { display: block; font-size: .76rem; margin-top: 2px; }
+.ct-copia { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; font-size: .82rem; }
+.ct-copia select { margin: 0; flex: 1; min-width: 0; }
+.ct-ayuda { font-size: .82rem; }
+@media (max-width: 600px) {
+  .ct-uso { grid-template-columns: 1fr auto; }
+  .ct-uso > div { grid-column: 1 / -1; }
+  .ct-lista { grid-template-columns: 1fr; }
+}

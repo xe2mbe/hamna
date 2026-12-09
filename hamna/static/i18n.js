@@ -25,6 +25,13 @@
     jueves: "Thursday", viernes: "Friday", "sábado": "Saturday" };
 
   const D = {
+    "Tonos": "Tones", "Tonos de cortesía": "Courtesy tones", "Tonos y telemetría": "Tones and telemetry",
+    "El tono que suena cuando alguien suelta el PTT y la telemetría del nodo. Se guarda en": "The tone that plays when someone releases the PTT, and the node's telemetry. It's saved in",
+    "La interfaz USB entre el nodo y el radio. Se guarda en": "The USB interface between the node and the radio. It's saved in",
+    "(con copia del archivo anterior) y se aplica al momento, sin reiniciar Asterisk.": "(with a copy of the previous file) and applied right away, without restarting Asterisk.",
+    "El tono que suena cuando alguien suelta el PTT. Se guarda en": "The tone that plays when someone releases the PTT. It's saved in",
+    "(con copia del archivo anterior) y se aplica al reiniciar Asterisk.": "(with a copy of the previous file) and applied when Asterisk restarts.",
+    "Radio": "Radio",
     "Celulares": "Mobile access", "Acceso desde el celular": "Access from mobile apps",
     "Usuarios que entran al nodo con una aplicación (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Cada quien tiene su usuario y contraseña. No son los usuarios de esta página. Se aplica al momento, sin reiniciar Asterisk ni cortar a nadie.":
       "People who connect to the node with an app (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Each one has their own username and password. These aren't the users of this page. Changes apply right away, without restarting Asterisk or dropping anyone.",
