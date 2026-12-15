@@ -680,6 +680,11 @@ class Engine:
             except Exception:
                 log.exception("Error al revisar los anuncios")
             try:
+                from . import pausas         # pausas con tonos: silenciarlos / regresarlos
+                pausas.tick()
+            except Exception:
+                log.exception("Error al revisar las pausas")
+            try:
                 from . import avisos         # fuente de avisos: revisa en su propio hilo, nunca detiene esto
                 avisos.tick()
             except Exception:

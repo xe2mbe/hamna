@@ -279,6 +279,9 @@ def tick(now=None):
     cfg = settings.load()
     if not cfg.get("avisos_on") or not (cfg.get("avisos_url") or "").strip():
         return
+    from . import pausas
+    if pausas.activa("alertas"):         # en pausa: los avisos esperan (salen en la vuelta después de la pausa)
+        return
     cada = _entero(cfg.get("avisos_cada_min"), 5, *CADA_MIN_RANGO) * 60
     t = time.time()
     if t - _hilo["ultima"] < cada or (_hilo["t"] and _hilo["t"].is_alive()):
