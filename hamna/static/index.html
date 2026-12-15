@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="static/icon-180.png">
 <link rel="manifest" href="static/manifest.webmanifest">
 <meta name="theme-color" content="#0f1a33">
-<link rel="stylesheet" href="static/app.css?v=1.64.5">
+<link rel="stylesheet" href="static/app.css?v=1.65.0">
 </head>
 <body>
 
@@ -339,6 +339,7 @@
               <input id="testAirText" value="Prueba de HAMNA Web. Son las {hora} del {dia} {fecha_larga}.">
             </label>
             <button type="button" class="btn danger-soft" id="btnTestAir">📡 Transmitir prueba</button>
+            <div id="duplexBox" class="hidden" style="margin-top:14px"></div>
             <h3>Panel de nodos</h3>
             <label class="check"><input type="checkbox" name="hub_on"> 🗺 Reportar el estado de este nodo a un hub cada minuto (al aire, próximo evento, salud, versión, respaldo)</label>
             <label class="check"><input type="checkbox" name="rc_on"> 🎛 Permitir que el hub controle este nodo desde su bot de Telegram (conexiones, anuncios, salud…). Quién puede hacerlo lo decide el administrador del hub, nodo por nodo.</label>
@@ -788,7 +789,7 @@
 </div>
 <div class="toast hidden" id="toast"></div>
 
-<script src="static/i18n.js?v=1.64.5"></script>
-<script src="static/app.js?v=1.64.5"></script>
+<script src="static/i18n.js?v=1.65.0"></script>
+<script src="static/app.js?v=1.65.0"></script>
 </body>
 </html>
