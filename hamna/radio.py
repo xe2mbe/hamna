@@ -24,7 +24,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import threading
 
 from . import backends, rptconf
@@ -77,9 +76,8 @@ def _canal(cfg):
 
 
 def _rx(cmd, timeout=8):
-    r = subprocess.run([backends.asterisk_bin(), "-rx", cmd], stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, timeout=timeout)
-    return r.returncode, r.stdout.decode(errors="ignore").strip()
+    code, out = backends.asterisk_rx(cmd, timeout)
+    return code, out.strip()
 
 
 def _leer():
