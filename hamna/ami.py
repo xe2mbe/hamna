@@ -179,7 +179,10 @@ def command(cmd, timeout=8):
                     _conectar()
                 _estado["sock"].settimeout(timeout)
                 enc, salida = _respuesta(_mandar([("Action", "Command"), ("Command", cmd)]))
-                if enc.get("Response", "").lower() == "error":
+                # Asterisk 13+ contesta «Response: Error / Message: Command output follows» cuando el comando
+                # no existe o falla, y aun así manda la salida (como asterisk -rx): eso no es una falla del AMI.
+                if (enc.get("Response", "").lower() == "error"
+                        and "output follows" not in enc.get("Message", "").lower()):
                     raise OSError(enc.get("Message") or "el AMI no aceptó el comando")
                 return salida.strip("\n")
             except (OSError, ValueError) as e:
