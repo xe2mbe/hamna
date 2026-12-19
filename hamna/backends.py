@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import irlpnet
+from . import ami, irlpnet
 
 log = logging.getLogger("hamna.backend")
 
@@ -78,6 +78,17 @@ def asterisk_bin():
                               "/usr/local/sbin/asterisk") if os.path.exists(p)), "asterisk"))
 
 
+def asterisk_rx(cmd, timeout=8):
+    """(código, salida) de un comando de Asterisk: por el AMI con la conexión abierta si se puede (ami.py; cada
+    asterisk -rx deja memoria sin liberar en Asterisk 1.4, issue #24), y si no, con asterisk -rx como antes."""
+    out = ami.command(cmd, timeout)
+    if out is not None:
+        return 0, out
+    r = subprocess.run([asterisk_bin(), "-rx", cmd], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=timeout)
+    return r.returncode, r.stdout.decode(errors="ignore")
+
+
 class ASLBackend(Backend):
     name = "asl"
 
@@ -88,9 +99,8 @@ class ASLBackend(Backend):
         self.asterisk = asterisk_bin()
 
     def rx(self, cmd, timeout=20):
-        r = subprocess.run([self.asterisk, "-rx", cmd], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, timeout=timeout)
-        return r.returncode, r.stdout.decode(errors="ignore").strip()
+        code, out = asterisk_rx(cmd, timeout)
+        return code, out.strip()
 
     def flush(self):
         """Intenta cortar el audio que se está reproduciendo."""
