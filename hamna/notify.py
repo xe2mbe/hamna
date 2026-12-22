@@ -6,6 +6,7 @@ y el chat donde llegan los mensajes. Los envíos van en segundo plano (nunca
 detienen una transmisión) y un mismo aviso no se repite en 15 minutos.
 """
 import datetime as dt
+import errno
 import os
 import html
 import http.client
@@ -72,14 +73,36 @@ CONECTAR_SECS = 4
 _familia = {"ok": None}
 
 
+# Errores de una dirección que el equipo ni siquiera puede usar (p. ej. IPv6
+# apagado: «Cannot assign requested address»). No dicen nada de Telegram; si
+# todas fallan, se informa el error de la que sí se pudo intentar.
+_SIN_RUTA = {errno.EADDRNOTAVAIL, errno.ENETUNREACH, errno.EAFNOSUPPORT}
+
+
+def _direcciones(host, port):
+    """Las direcciones de Telegram que este equipo puede usar: con AI_ADDRCONFIG
+    no llegan las IPv6 si el equipo no tiene IPv6 (y viceversa)."""
+    try:
+        addrs = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM, 0, socket.AI_ADDRCONFIG)
+        if addrs:
+            return addrs
+    except socket.gaierror:
+        pass
+    return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+
+
 def _conectar(host, port, timeout):
-    addrs = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    addrs = _direcciones(host, port)
     pref = _familia["ok"]
     if pref is not None:
         addrs.sort(key=lambda a: a[0] != pref)
     err = None
     for fam, tipo, proto, _c, addr in addrs:
-        s = socket.socket(fam, tipo, proto)
+        try:
+            s = socket.socket(fam, tipo, proto)
+        except OSError as e:
+            err = err or e
+            continue
         try:
             s.settimeout(min(CONECTAR_SECS, timeout or CONECTAR_SECS))
             s.connect(addr)
@@ -90,7 +113,8 @@ def _conectar(host, port, timeout):
                 _familia["ok"] = fam
             return s
         except OSError as e:
-            err = e
+            if err is None or getattr(err, "errno", None) in _SIN_RUTA:
+                err = e
             s.close()
             if fam == _familia["ok"]:
                 _familia["ok"] = None
