@@ -45,6 +45,7 @@ DEFAULTS = {
     "azure_pitch": 0,
     "anuncio_max_seg": 60,      # duración máxima de un anuncio (30–170 s)
     "anuncio_max_chars": 2000,  # caracteres máximos del texto (200–4000)
+    "anuncio_reintentar_min": 0,  # si la dirección o la voz fallan, volver a intentar hasta tantos minutos (0 = no; tope 180)
     "url_dominios": "",         # textos desde una dirección: solo estos dominios (vacío = cualquiera público)
     "url_cafile": "",           # archivo de certificados propio para esas direcciones (equipos viejos)
     "avisos_on": False,         # fuente de avisos (avisos.py): revisar una lista de avisos en JSON

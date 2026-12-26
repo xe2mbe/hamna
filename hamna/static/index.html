@@ -427,6 +427,7 @@
             <details class="an-urlaj"><summary>Anuncios desde una dirección (opcional)</summary>
               <label>Solo estos dominios<input name="url_dominios" placeholder="ejemplo.net, otro.org" spellcheck="false" autocapitalize="off"><small>Separados por comas; también valen sus subdominios. Vacío = cualquier dirección pública por https.</small></label>
               <label>Archivo de certificados<input name="url_cafile" placeholder="/etc/ssl/certs/ca-certificates.crt" spellcheck="false" autocapitalize="off"><small>Solo si el equipo es viejo y no reconoce el certificado del servidor. Vacío = el del sistema.</small></label>
+              <label>Si falla, volver a intentar hasta (min)<input name="anuncio_reintentar_min" type="number" min="0" max="180" step="5"><small>De 0 a 180 min. 0 = no reintenta. Se intenta a los 2, 5 y 10 min, y luego cada 15.</small></label>
             </details>
             <details class="an-urlaj" id="avisosBox"><summary>Fuente de avisos (opcional)</summary>
               <p class="muted">Una dirección con una lista de avisos cortos en JSON (clima espacial, satélites, aperturas…). HAMNA la revisa sola y dice cada aviso nuevo por la cola de los anuncios: espera a que el canal esté libre, nunca interrumpe un evento y un aviso largo sale en tramos que caben en el TOT. Lo ya dicho no se repite (salvo lo que pida el aviso) y pasado «vence» ya no sale.</p>

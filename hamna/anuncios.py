@@ -241,6 +241,8 @@ def init():
             c.execute("ALTER TABLE anuncios ADD COLUMN url_falla TEXT NOT NULL DEFAULT 'respaldo'")
         if "enlace" not in cols:                    # conexión temporal (JSON, links.enlace_limpio); vacío = ninguna
             c.execute("ALTER TABLE anuncios ADD COLUMN enlace TEXT NOT NULL DEFAULT ''")
+        if "reintento" not in cols:                 # falló y se vuelve a intentar (JSON, _reprogramar); vacío = nada pendiente
+            c.execute("ALTER TABLE anuncios ADD COLUMN reintento TEXT NOT NULL DEFAULT ''")
 
 
 def _ahora():
@@ -405,6 +407,10 @@ def _fila(r):
         a["enlace"] = links.enlace_limpio(a.get("enlace") or "")
     except ValueError:
         a["enlace"] = {}
+    try:
+        a["reintento"] = json.loads(a.get("reintento") or "{}")
+    except ValueError:
+        a["reintento"] = {}
     return a
 
 
@@ -818,6 +824,71 @@ def _anotar(a, estado, detalle=""):
         _avisar_falla(a, estado, detalle)
 
 
+# ── Reintentos ───────────────────────────────────────────────────────────────
+REINTENTAR_MAX = 180         # min, tope del ajuste anuncio_reintentar_min (0 = no se reintenta)
+REINTENTO_CADA = (2, 5, 10, 15)   # min entre intentos; el último se repite
+
+
+def _reprogramar(a, destino, motivo, cfg):
+    """El anuncio falló sin salir al aire: anota cuándo se intenta otra vez y devuelve esa hora, o None si ya no.
+    Queda en la base: si el equipo se reinicia (a menudo la misma causa de la falla), el intento sigue pendiente."""
+    try:
+        tope = max(0, min(REINTENTAR_MAX, int(cfg.get("anuncio_reintentar_min") or 0)))
+    except (TypeError, ValueError):
+        tope = 0
+    if not tope or motivo not in ("programado", "reintento"):
+        return None
+    ahora = _ahora()
+    r = a.get("reintento") if motivo == "reintento" else None
+    n = int(r["n"]) if r else 0
+    hasta = r["hasta"] if r else _fmt(ahora + dt.timedelta(minutes=tope))
+    cuando = ahora + dt.timedelta(minutes=REINTENTO_CADA[min(n, len(REINTENTO_CADA) - 1)])
+    sig = proximo(a, ahora)
+    if _fmt(cuando) > hasta or (sig and sig <= cuando):
+        return None                     # se acabó el tiempo, o ya toca su siguiente turno
+    db.execute("UPDATE anuncios SET reintento=? WHERE id=?",
+               (json.dumps({"n": n + 1, "cuando": _fmt(cuando), "hasta": hasta, "destino": destino}), a["id"]))
+    return cuando
+
+
+def _fallo(a, detalle, destino, motivo, cfg):
+    """Anota una falla antes de salir al aire; si se va a intentar otra vez, no cuenta como error ni avisa."""
+    t = _reprogramar(a, destino, motivo, cfg)
+    if t:
+        _anotar(a, "reintento", "{} · se intenta otra vez a las {}".format(detalle[:220], t.strftime("%H:%M")))
+    else:
+        n = int(a["reintento"]["n"]) if motivo == "reintento" and a.get("reintento") else 0
+        _anotar(a, "error", detalle[:250] + (" · después de {} reintento{}".format(n, "" if n == 1 else "s") if n else ""))
+
+
+def _reintentar(a, t):
+    """Lo llama tick con cada anuncio que no tiene turno en este minuto: ¿ya toca un intento pendiente?"""
+    r = a["reintento"]
+    if not r:
+        return
+    clave = _fmt(t)
+    if not a["activo"] or clave > r["hasta"]:       # se pausó, o el equipo estuvo apagado y ya se pasó la hora
+        db.execute("UPDATE anuncios SET reintento='' WHERE id=?", (a["id"],))
+        if a["activo"]:
+            _anotar(a, "error", "Se pasó el tiempo para volver a intentarlo ({})".format(r["hasta"][11:]))
+        return
+    if clave < r["cuando"]:
+        return
+    from . import pausas
+    if pausas.activa("anuncios", t):
+        return                          # espera a que termine la pausa, mientras le quede tiempo
+    emisor.start()
+    if emisor.encolar(a["id"], "reintento", r.get("destino")):
+        log.info("Reintento %s del anuncio «%s»", r["n"], a["nombre"])
+
+
+def _antes_de(a, motivo):
+    """Cómo empieza el detalle de la bitácora según por qué salió."""
+    if motivo == "reintento":
+        return "reintento {} · ".format((a.get("reintento") or {}).get("n", ""))
+    return "" if motivo == "programado" else "manual · "
+
+
 def _avisar_falla(a, estado, detalle):
     """Aviso por Telegram (Ajustes → Avisos, apagado de fábrica) de un anuncio que se saltó o falló.
     El mismo anuncio con el mismo estado no se repite en 15 min (notify.send, dedupe)."""
@@ -1009,6 +1080,8 @@ class Emisor:
             a = uno(aid)
         except ValueError:
             return
+        if a["reintento"]:              # este intento ya lo atiende; si vuelve a fallar se anota otro
+            db.execute("UPDATE anuncios SET reintento='' WHERE id=?", (aid,))
         destino = destino if destino in ("local", "red") else a["destino"]
         cfg = settings.load()
         if cfg.get("sin_rf"):
@@ -1024,7 +1097,7 @@ class Emisor:
             log.info("Anuncio «%s» saltado: el canal no se liberó en %d min", a["nombre"], ESPERA_MAX // 60)
             _anotar(a, "saltado", "El canal estuvo ocupado {} min".format(ESPERA_MAX // 60))
             return
-        if motivo == "programado":
+        if motivo in ("programado", "reintento"):
             from . import pausas
             pz = pausas.activa("anuncios")
             if pz:
@@ -1058,7 +1131,7 @@ class Emisor:
                 self.actual.update(estado="al_aire", desde=time.time(), dur=dur)
             log.info("Anuncio «%s» al aire (%s, %.1f s, %s)", a["nombre"], be.name, dur, motivo)
             be.play(str(wav), dur, lambda: False)
-            _anotar(a, "ok", ("manual · " if motivo != "programado" else "") +
+            _anotar(a, "ok", _antes_de(a, motivo) +
                     ("nodo y enlaces" if destino == "red" else "solo este nodo") + (" · " + aviso if aviso else ""))
         finally:
             for f in (temporal, lead):
@@ -1075,13 +1148,13 @@ class Emisor:
             _anotar(a, "vacio", nota)
             return
         if estado == "error":
-            _anotar(a, "error", nota)
+            _fallo(a, nota, destino, motivo, cfg)
             return
         try:
             # el silencio del principio cuenta para el TOT: cada tramo cabe con todo y él
             partes, aviso = tramos(texto, cfg, a.get("voz"), max_seg(cfg))
         except Exception as e:
-            _anotar(a, "error", "No pude generar la voz: {}".format(e))
+            _fallo(a, "No pude generar la voz: {}".format(e), destino, motivo, cfg)
             return
         leads = []
         try:
@@ -1100,7 +1173,7 @@ class Emisor:
                 if i + 1 < len(partes):
                     with self.lock:
                         self.actual.update(estado="esperando")
-            _anotar(a, "ok", ("manual · " if motivo != "programado" else "") +
+            _anotar(a, "ok", _antes_de(a, motivo) +
                     ("nodo y enlaces" if destino == "red" else "solo este nodo") + " · " + nota +
                     (" · {} tramos".format(len(partes)) if len(partes) > 1 else "") + (" · " + aviso if aviso else ""))
         except Exception as e:
@@ -1261,6 +1334,7 @@ def tick(now=None):
             continue
         destino = turno(a, t)
         if not destino:
+            _reintentar(a, t)
             continue
         db.execute("UPDATE anuncios SET ultima_clave=? WHERE id=?", (clave, a["id"]))
         from . import pausas

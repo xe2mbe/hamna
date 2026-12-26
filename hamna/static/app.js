@@ -5266,7 +5266,7 @@ function renderAnuncios() {
     $("#anList").innerHTML = `<p class="empty">${LG("Todavía no hay anuncios.", "No announcements yet.")}${puede && d.asl ? " " + LG("Crea el primero con «＋ Nuevo anuncio».", "Create the first one with «＋ New announcement».") : ""}</p>`;
   } else $("#anList").innerHTML = lst.map((a) => {
     const enCola = act && act.id === a.id ? act.estado : (d.emisor.en_cola || []).includes(a.id) ? "cola" : "";
-    const ult = a.ultimo ? `${LG("Último", "Last")}: ${anFecha(a.ultimo)} ${{ ok: "✓", saltado: "⚠ " + LG("saltado (canal ocupado)", "skipped (channel busy)"), vacio: "○ " + LG("sin contenido", "no content"), error: "✗ " + LG("error", "error") }[a.ultimo_estado] || ""}` : LG("Todavía no ha salido", "Hasn't gone out yet");
+    const ult = a.ultimo ? `${LG("Último", "Last")}: ${anFecha(a.ultimo)} ${{ ok: "✓", saltado: "⚠ " + LG("saltado (canal ocupado)", "skipped (channel busy)"), vacio: "○ " + LG("sin contenido", "no content"), reintento: "↻ " + LG("falló; se intentará otra vez", "failed; it will try again"), error: "✗ " + LG("error", "error") }[a.ultimo_estado] || ""}` : LG("Todavía no ha salido", "Hasn't gone out yet");
     return `<div class="card an-card ${a.activo ? "" : "off"} ${enCola ? "live" : ""}">
       <div class="an-top"><h3 translate="no">📢 ${esc(a.nombre)}</h3>
         ${puede ? `<label class="switch" title="${a.activo ? LG("Activo: clic para pausarlo", "Active: click to pause it") : LG("Pausado: clic para activarlo", "Paused: click to activate it")}"><input type="checkbox" data-anon="${a.id}" ${a.activo ? "checked" : ""}><span></span></label>`
@@ -5290,7 +5290,7 @@ function renderAnuncios() {
   const log = d.bitacora || [];
   $("#anLogWrap").classList.toggle("hidden", !log.length);
   $("#anLog").innerHTML = log.map((l) => `<div class="an-log-row ${esc(l.estado)}"><span class="when">${anFecha(l.cuando)}</span>
-    <b translate="no">${esc(l.nombre)}</b><span>${{ ok: "✓ " + LG("Salió", "Went out"), saltado: "⚠ " + LG("Saltado", "Skipped"), vacio: "○ " + LG("Sin contenido", "No content"), error: "✗ Error" }[l.estado] || esc(l.estado)}</span>
+    <b translate="no">${esc(l.nombre)}</b><span>${{ ok: "✓ " + LG("Salió", "Went out"), saltado: "⚠ " + LG("Saltado", "Skipped"), vacio: "○ " + LG("Sin contenido", "No content"), reintento: "↻ " + LG("Se reintenta", "Retrying"), error: "✗ Error" }[l.estado] || esc(l.estado)}</span>
     <small class="muted">${esc(anDetalle(l.detalle || ""))}</small></div>`).join("");
 }
 let anAudio = null;

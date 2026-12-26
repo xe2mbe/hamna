@@ -2305,7 +2305,7 @@ def irlp_accion(req, accion):
 
 
 # ── Ajustes ──────────────────────────────────────────────────────────────────
-NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anuncio_max_chars": int, "espeak_speed": int, "espeak_pitch": int,
+NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anuncio_max_chars": int, "anuncio_reintentar_min": int, "espeak_speed": int, "espeak_pitch": int,
             "google_rate": int, "google_pitch": float, "eleven_stability": int, "eleven_similarity": int,
             "eleven_speed": int,
             "pause_tx_time": float, "pause_duration": float, "pause_alert_before": float,
@@ -2488,6 +2488,8 @@ def ajustes_save(req):
     lo, hi = anuncios.MAX_CHARS_RANGO
     if "anuncio_max_chars" in upd and not lo <= upd["anuncio_max_chars"] <= hi:
         raise ValueError("Caracteres máximos de un anuncio: de {} a {}".format(lo, hi))
+    if "anuncio_reintentar_min" in upd and not 0 <= upd["anuncio_reintentar_min"] <= anuncios.REINTENTAR_MAX:
+        raise ValueError("Reintentar un anuncio que falla: de 0 a {} min".format(anuncios.REINTENTAR_MAX))
     settings.save(upd)
     return ok(ajustes=settings.public())
 
