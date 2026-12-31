@@ -30,7 +30,7 @@ from . import paths
 log = logging.getLogger("hamna.audio")
 
 RATE = 8000
-CACHE_VERSION = "v3"
+CACHE_VERSION = "v4"
 PEAK_LIMIT_DB = -2.0
 _locks = {}
 _locks_guard = threading.Lock()
