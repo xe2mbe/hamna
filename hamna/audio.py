@@ -146,12 +146,15 @@ def _lufs_ffmpeg(src):
     """Sonoridad integrada (EBU R128) en mono. Se usa el filtro ebur128: da el
     mismo valor que loudnorm pero sin el cálculo de picos reales a 192 kHz,
     unas 7 veces más rápido (17 min de audio: ~1 min en una Pi 3 en vez de 7)."""
+    # framelog=verbose y no «quiet»: «quiet» llegó en ffmpeg 6 y en la 5.1 (Debian 12, ASL3) el filtro no
+    # arranca, ffmpeg imprime de todos modos el resumen en ceros y se leía «I: 0.0 LUFS»: el audio se bajaba
+    # unos 18 dB. Con «verbose» las líneas de cada cuadro tampoco salen (el nivel normal de mensajes es «info»).
     r = _run(["ffmpeg", "-hide_banner", "-nostats", "-i", src, "-af",
-              "aformat=channel_layouts=mono,ebur128=framelog=quiet", "-f", "null", "-"])
+              "aformat=channel_layouts=mono,ebur128=framelog=verbose", "-f", "null", "-"])
     txt = r.stderr.decode(errors="ignore")
     i = txt.rfind("Integrated loudness:")
     m = re.search(r"I:\s*(-?[\d.]+)\s*LUFS", txt[i:] if i >= 0 else txt)
-    if m:
+    if m and r.returncode == 0:
         v = float(m.group(1))
         return v if v > -70 else None
     # Respaldo: ffmpeg muy viejo sin ebur128
